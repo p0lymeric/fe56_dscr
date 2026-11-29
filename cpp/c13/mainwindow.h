@@ -3,6 +3,7 @@
 #include "maincore.h"
 #include "models/chatmodel.h"
 #include "models/dictionarytablemodel.h"
+#include "models/dictionarytablefilterproxymodel.h"
 #include "widgets/glorpviewer.h"
 #include "widgets/mamusicplayer.h"
 
@@ -38,7 +39,8 @@ private:
     Ui::MainWindow *ui;
     MainCore *core;
     QStringListModel usersModel;
-    DictionaryTableModel dictionaryModel;
+    DictionaryTableModel dictionaryTableModel;
+    DictionaryTableFilterProxyModel dictionaryModel;
     QLabel instantMouseoverToolTip;
     GlOrPViewer instantGlorp;
     MaMusicPlayer myMusicPlayer{32};

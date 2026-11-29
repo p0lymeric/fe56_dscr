@@ -27,6 +27,7 @@ qt_add_executable(c13
     database/transmissionprocessor.h database/transmissionprocessor.cpp
 
     models/dictionarytablemodel.h models/dictionarytablemodel.cpp
+    models/dictionarytablefilterproxymodel.h models/dictionarytablefilterproxymodel.cpp
     models/chatmodel.h models/chatmodel.cpp
 
     widgets/serverconnectdialog.h widgets/serverconnectdialog.cpp widgets/serverconnectdialog.ui

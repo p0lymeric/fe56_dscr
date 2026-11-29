@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "database/dictionary.h"
 #include "ui_mainwindow.h"
 #include "protocol/dscrtypes.h"
 
@@ -23,6 +24,7 @@ enum UserTextFormatProperty {
 };
 
 bool MainWindow::selectDictionaryEntry(qint64 id) {
+    this->ui->dictionaryFilterEdit->clear();
     auto s = this->ui->dictionaryTable->model()->match(this->ui->dictionaryTable->model()->index(0, 0), Qt::DisplayRole, id, 1, Qt::MatchExactly);
     if(!s.isEmpty()) {
         this->ui->dictionaryTable->selectionModel()->setCurrentIndex(s.first(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
@@ -52,7 +54,10 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     this->ui->usersList->setModel(&this->usersModel);
     this->ui->usersList->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
-    this->dictionaryModel.init(&this->core->dictionary); // run before setting dictionaryTable model
+    QObject::connect(this->ui->dictionaryFilterEdit, &QLineEdit::textChanged, &this->dictionaryModel, &QSortFilterProxyModel::setFilterFixedString);
+    this->dictionaryTableModel.init(&this->core->dictionary); // run before setting dictionaryTable model
+    this->dictionaryModel.setSourceModel(&this->dictionaryTableModel);
+    this->dictionaryModel.setFilterCaseSensitivity(Qt::CaseInsensitive);
     this->ui->dictionaryTable->setModel(&this->dictionaryModel);
     this->ui->dictionaryTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     this->ui->dictionaryTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -126,7 +131,11 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     // });
 
     QObject::connect(this->ui->dictionaryTable->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &current, const QModelIndex &/*previous*/) {
-        this->ui->dictionaryLongEditor->load(this->core->dictionary.getDefinitionFlat(current.row()));
+        if(current.row() != -1) {
+            this->ui->dictionaryLongEditor->load(this->core->dictionary.getDefinitionFlat(this->dictionaryModel.mapToSource(current).row()));
+        } else {
+            this->ui->dictionaryLongEditor->clear();
+        }
     });
 
     QObject::connect(this->ui->dictionaryLongEditor, &DictionaryLongEditor::saveButtonClicked, this, [this](qint64 origSignal, const Definition &def) {
