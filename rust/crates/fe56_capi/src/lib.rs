@@ -36,7 +36,13 @@ pub extern "C" fn fe56_dictionary_new() -> *mut ShadowDictionary {
 #[unsafe(no_mangle)]
 pub extern "C" fn fe56_dictionary_add(p_dictionary: *mut ShadowDictionary, id: i64, p_word: *const u8, size: usize, format: Formatting) -> bool {
     let dictionary = unsafe { &mut *p_dictionary };
-    let word = unsafe { str::from_utf8_unchecked(std::slice::from_raw_parts(p_word, size)) };
+    let word = unsafe {
+        str::from_utf8_unchecked(if p_word.is_null() {
+            &[]
+        } else {
+            std::slice::from_raw_parts(p_word, size)
+        })
+    };
     dictionary.add(id, Definition {
         word: word.to_string(),
         desc: "".to_string(),
@@ -73,7 +79,13 @@ pub struct RSymbolized {
 pub extern "C" fn fe56_mwis_symbolize(p_config: *const SymbolizerConfig, p_dictionary: *const ShadowDictionary, p_text: *const u8, size: usize) -> RSymbolized {
     let config = unsafe { &*p_config };
     let dictionary = unsafe { &*p_dictionary };
-    let text = unsafe { str::from_utf8_unchecked(std::slice::from_raw_parts(p_text, size)) };
+    let text = unsafe {
+        str::from_utf8_unchecked(if p_text.is_null() {
+            &[]
+        } else {
+            std::slice::from_raw_parts(p_text, size)
+        })
+    };
 
     let symbolized = MwisSymbolizer.symbolize(config, dictionary, text);
 
@@ -104,7 +116,11 @@ pub struct RDesymbolized {
 #[unsafe(no_mangle)]
 pub extern "C" fn fe56_reformatter_desymbolize(p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
     let dictionary = unsafe { &*p_dictionary };
-    let arr = unsafe { std::slice::from_raw_parts(p_arr, size) };
+    let arr = if p_arr.is_null() {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(p_arr, size) }
+    };
 
     let desymbolized = CReformatterDesymbolizer.desymbolize(dictionary, arr);
 
@@ -120,7 +136,11 @@ pub extern "C" fn fe56_reformatter_desymbolize(p_dictionary: *const ShadowDictio
 #[unsafe(no_mangle)]
 pub extern "C" fn fe56_simple_desymbolize(p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
     let dictionary = unsafe { &*p_dictionary };
-    let arr = unsafe { std::slice::from_raw_parts(p_arr, size) };
+    let arr = if p_arr.is_null() {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(p_arr, size) }
+    };
 
     let desymbolized = SimpleDesymbolizer.desymbolize(dictionary, arr);
 
