@@ -36,11 +36,22 @@ use tokio_tungstenite::tungstenite;
 // - issuing outgoing WebSocket messages
 // - handling generic WebSocket lifecycle and control messages
 
-const MAX_MESSAGE_HISTORY: usize = 10;
-const MAX_MESSAGE_SYMBOLS: usize = 2000;
-const MAX_MESSAGE_SEQ: i64 = 512;
-const PING_WATCHDOG_INTERVAL_SEC: u64 = 15;
-const PING_WATCHDOG_FAIL_CYCLES: u64 = 2;
+struct GlobalConfig {
+    // Message parser quirks and controls
+    pub parse_quirks: message::MessageParseQuirks,
+    // The maximum number of messages to retransmit to a newly connected client
+    pub max_message_history: usize,
+    // The maximum number of symbols accepted in a M message from a client
+    pub max_message_symbols: usize,
+    // The start and bottom end of the inclusive range in which to sequence R messages issued by this server
+    pub bot_message_seq: i64,
+    // The wraparound and top end of the inclusive range in which to sequence R messages issued by this server
+    pub top_message_seq: i64,
+    // The time period at which WebSocket pings are issued to a client for connection liveness monitoring
+    pub ping_watchdog_interval_sec: u64,
+    // The number of ping_watchdog_interval_sec periods to wait for a pong before terminating a dead connection
+    pub ping_watchdog_fail_cycles: u64,
+}
 
 struct ClientFront {
     call_sign: Option<message::IntT>,
@@ -66,12 +77,12 @@ enum CoordinatorCommand {
     BroadcastMessage { addr: SocketAddr, items: Vec<message::IntT> },
 }
 
-async fn coordinator_task(mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>) {
+async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>) {
     let mut coord_state = CoordinatorState {
         client_fronts: HashMap::new(),
         peers: BTreeMap::new(),
         msgs: VecDeque::new(),
-        seq: 0,
+        seq: config.bot_message_seq,
     };
 
     while let Some(cmd) = inbox.recv().await {
@@ -136,17 +147,15 @@ async fn coordinator_task(mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>
             CoordinatorCommand::BroadcastMessage { addr, items } => {
                 if let Some(sender) = coord_state.client_fronts.get(&addr) {
                     if let Some(call_sign) = sender.call_sign {
-                        if items.len() <= MAX_MESSAGE_SYMBOLS {
-                            let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord_state.seq, message: items };
-                            if coord_state.msgs.len() >= MAX_MESSAGE_HISTORY {
-                                coord_state.msgs.pop_front();
-                            }
-                            coord_state.msgs.push_back(r_message.clone());
-                            coord_state.seq = (coord_state.seq + 1) % MAX_MESSAGE_SEQ;
-                            for (_peer_call_sign, peer_socket) in &coord_state.peers {
-                                if let Some(peer) = coord_state.client_fronts.get(peer_socket) {
-                                    let _ = peer.tobox.send(tungstenite::Message::text(r_message.to_string()));
-                                }
+                        let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord_state.seq, message: items };
+                        if coord_state.msgs.len() >= config.max_message_history {
+                            coord_state.msgs.pop_front();
+                        }
+                        coord_state.msgs.push_back(r_message.clone());
+                        coord_state.seq = if coord_state.seq == config.top_message_seq { config.bot_message_seq } else {coord_state.seq + 1};
+                        for (_peer_call_sign, peer_socket) in &coord_state.peers {
+                            if let Some(peer) = coord_state.client_fronts.get(peer_socket) {
+                                let _ = peer.tobox.send(tungstenite::Message::text(r_message.to_string()));
                             }
                         }
                     }
@@ -156,7 +165,7 @@ async fn coordinator_task(mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>
     }
 }
 
-async fn handle_connection(quirks: &message::MessageParseQuirks, coordinator_tobox: mpsc::UnboundedSender<CoordinatorCommand>, raw_stream: TcpStream, addr: SocketAddr) {
+async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::UnboundedSender<CoordinatorCommand>, raw_stream: TcpStream, addr: SocketAddr) {
     println!("Incoming TCP connection from: {}", addr);
 
     let ws_stream = tokio_tungstenite::accept_async(raw_stream)
@@ -185,7 +194,7 @@ async fn handle_connection(quirks: &message::MessageParseQuirks, coordinator_tob
         }
     };
 
-    let mut ping_watchdog_interval = time::interval(Duration::from_secs(PING_WATCHDOG_INTERVAL_SEC));
+    let mut ping_watchdog_interval = time::interval(Duration::from_secs(config.ping_watchdog_interval_sec));
 
     tokio::pin!(receive_from_others);
     loop {
@@ -197,14 +206,16 @@ async fn handle_connection(quirks: &message::MessageParseQuirks, coordinator_tob
                     if msg.is_pong() {
                         client_back.ping_outstanding_cycles = 0;
                     } else if msg.is_text() {
-                        let dscr_message = message::Message::from_str_with_quirks(&msg.into_text().unwrap(), quirks);
+                        let dscr_message = message::Message::from_str_with_quirks(&msg.into_text().unwrap(), &config.parse_quirks);
                         if let Ok(dscr_message) = dscr_message {
                             match dscr_message {
                                 message::Message::SetCallSign { call_sign, reconnect } => {
                                     coordinator_tobox.send(CoordinatorCommand::SetCallSign { addr, call_sign, reconnect }).expect("Error issuing command to coordinator");
                                 },
                                 message::Message::BroadcastMessage(items) => {
-                                    coordinator_tobox.send(CoordinatorCommand::BroadcastMessage { addr, items }).expect("Error issuing command to coordinator");
+                                    if items.len() <= config.max_message_symbols {
+                                        coordinator_tobox.send(CoordinatorCommand::BroadcastMessage { addr, items }).expect("Error issuing command to coordinator");
+                                    }
                                 },
                                 _ => {}
                             }
@@ -220,7 +231,7 @@ async fn handle_connection(quirks: &message::MessageParseQuirks, coordinator_tob
             },
 
             _ = ping_watchdog_interval.tick() => {
-                if client_back.ping_outstanding_cycles == PING_WATCHDOG_FAIL_CYCLES {
+                if client_back.ping_outstanding_cycles == config.ping_watchdog_fail_cycles {
                     break;
                 } else if client_back.ping_outstanding_cycles == 0 {
                     let _ = tobox.send(tungstenite::Message::Ping("".into()));
@@ -263,11 +274,25 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
 
     // Configure the message parser quirks based on the given personality argument
-    let quirks = match args.personality {
-        ParserPersonality::Permissive => &message::MessageParseQuirks::PERMISSIVE,
-        ParserPersonality::Pedantic => &message::MessageParseQuirks::PEDANTIC,
-        ParserPersonality::DixonaryLike =>  &message::MessageParseQuirks::DIXONARY_LIKE,
+    let parse_quirks = match args.personality {
+        ParserPersonality::Permissive => message::MessageParseQuirks::PERMISSIVE,
+        ParserPersonality::Pedantic => message::MessageParseQuirks::PEDANTIC,
+        ParserPersonality::DixonaryLike =>  message::MessageParseQuirks::DIXONARY_LIKE,
     };
+
+    // Configure the server
+    let config = Box::new(GlobalConfig {
+        parse_quirks,
+        max_message_history: 10,
+        max_message_symbols: 2000,
+        bot_message_seq: 0,
+        top_message_seq: 511,
+        ping_watchdog_interval_sec: 15,
+        ping_watchdog_fail_cycles: 2,
+    });
+
+    // Leak and downgrade the Box into a static immutable reference so it can be shared
+    let config: &GlobalConfig = Box::leak(config);
 
     // Create the event loop and TCP listener we'll accept connections on.
     let try_socket = TcpListener::bind(&args.bind_addr).await;
@@ -276,14 +301,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let (coordinator_tobox, coordinator_inbox) = mpsc::unbounded_channel();
 
-    let mut coordinator = tokio::spawn(coordinator_task(coordinator_inbox));
+    let mut coordinator = tokio::spawn(coordinator_task(&config, coordinator_inbox));
 
     // Spawn the Coordinator and monitor for new connections
     loop {
         tokio::select! {
             maybe_stream = listener.accept() => {
                 if let Ok((stream, addr)) = maybe_stream {
-                    tokio::spawn(handle_connection(quirks, coordinator_tobox.clone(), stream, addr));
+                    tokio::spawn(handle_connection(&config, coordinator_tobox.clone(), stream, addr));
                 }
             }
             _ = &mut coordinator => {
