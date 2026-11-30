@@ -24,18 +24,6 @@ use tokio_tungstenite::tungstenite;
 // A DSCR server implementation
 // polymeric 2026
 
-// Architecture:
-//
-// A Coordinator task manages the global list of DSCR peers and is responsible for:
-// - tracking the callsign to socket map
-// - issuing DSCR messages to each Connection
-//
-// Connection tasks represent each connection instance to the server, which manage:
-// - decoding DSCR messages within incoming WebSocket messages
-// - issuing commands to the Coordinator
-// - issuing outgoing WebSocket messages
-// - handling generic WebSocket lifecycle and control messages
-
 struct GlobalConfig {
     // Message parser quirks and controls
     pub parse_quirks: message::MessageParseQuirks,
@@ -49,8 +37,12 @@ struct GlobalConfig {
     pub top_message_seq: i64,
     // The time period at which WebSocket pings are issued to a client for connection liveness monitoring
     pub ping_watchdog_interval_sec: u64,
-    // The number of ping_watchdog_interval_sec periods to wait for a pong before terminating a dead connection
+    // The number of ping_watchdog_interval_sec periods to wait for a pong before declaring a dead connection and dropping
     pub ping_watchdog_fail_cycles: u64,
+    // The maximum number of seconds to wait for a connection to gracefully close while its WebSocket is in CLOSING state before dropping
+    pub max_close_timeout_sec: u64,
+    // The maximum number of seconds to wait for all connections to gracefully close while the server is shutting down before dropping
+    pub max_shutdown_timeout_sec: u64,
 }
 
 struct ClientFront {
@@ -68,6 +60,7 @@ struct CoordinatorState {
     peers: BTreeMap<message::IntT, SocketAddr>,
     msgs: VecDeque<message::Message>,
     seq: i64,
+    shutting_down: bool,
 }
 
 enum CoordinatorCommand {
@@ -75,6 +68,7 @@ enum CoordinatorCommand {
     ConnectionDown { addr: SocketAddr },
     SetCallSign { addr: SocketAddr, call_sign: message::IntT, reconnect: bool },
     BroadcastMessage { addr: SocketAddr, items: Vec<message::IntT> },
+    Shutdown
 }
 
 async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>) {
@@ -83,11 +77,20 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
         peers: BTreeMap::new(),
         msgs: VecDeque::new(),
         seq: config.bot_message_seq,
+        shutting_down: false,
     };
 
+    // During program termination, once the main thread and the last Connection have dropped their mailbox handles,
+    // this loop will naturally break. After that, it's guaranteed that zero connection instances remain and zero can be created.
     while let Some(cmd) = inbox.recv().await {
         match cmd {
             CoordinatorCommand::ConnectionUp { addr, tobox } => {
+                if coord_state.shutting_down {
+                    let _ = tobox.send(tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
+                        code: tungstenite::protocol::frame::coding::CloseCode::Away,
+                        reason: "server is stopping".into()
+                    })));
+                }
                 coord_state.client_fronts.insert(addr, ClientFront {
                     call_sign: None,
                     tobox,
@@ -98,14 +101,19 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 if let Some(tobox) = old_tobox && let Some(call_sign) = tobox.call_sign {
                     coord_state.peers.remove(&call_sign);
                 }
-                let call_signs_sorted = coord_state.peers.keys().copied().collect::<Vec<message::IntT>>();
-                for (_peer_call_sign, peer_socket) in &coord_state.peers {
-                    if let Some(peer) = coord_state.client_fronts.get(peer_socket) {
-                        let _ = peer.tobox.send(tungstenite::Message::text(message::Message::CallSignsUpdate(call_signs_sorted.clone()).to_string()));
+                if !coord_state.shutting_down {
+                    let call_signs_sorted = coord_state.peers.keys().copied().collect::<Vec<message::IntT>>();
+                    for (_peer_call_sign, peer_socket) in &coord_state.peers {
+                        if let Some(peer) = coord_state.client_fronts.get(peer_socket) {
+                            let _ = peer.tobox.send(tungstenite::Message::text(message::Message::CallSignsUpdate(call_signs_sorted.clone()).to_string()));
+                        }
                     }
                 }
             },
             CoordinatorCommand::SetCallSign { addr, call_sign, reconnect } => {
+                if coord_state.shutting_down {
+                    continue;
+                }
                 if let Some(sender) = coord_state.client_fronts.get(&addr) {
                     let sender_call_sign = sender.call_sign;
                     let sender_tobox = sender.tobox.clone();
@@ -145,6 +153,9 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 }
             },
             CoordinatorCommand::BroadcastMessage { addr, items } => {
+                if coord_state.shutting_down {
+                    continue;
+                }
                 if let Some(sender) = coord_state.client_fronts.get(&addr) {
                     if let Some(call_sign) = sender.call_sign {
                         let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord_state.seq, message: items };
@@ -159,6 +170,18 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                             }
                         }
                     }
+                }
+            },
+            CoordinatorCommand::Shutdown => {
+                if coord_state.shutting_down {
+                    continue;
+                }
+                coord_state.shutting_down = true;
+                for (_addr, front) in &coord_state.client_fronts {
+                    let _ = front.tobox.send(tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
+                        code: tungstenite::protocol::frame::coding::CloseCode::Away,
+                        reason: "server is stopping".into()
+                    })));
                 }
             },
         }
@@ -188,7 +211,10 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
     // Connect the coordinator channel to the WebSocket tx channel
     let receive_from_others = async {
         while let Some(msg) = client_back.inbox.recv().await {
-            if outgoing.send(msg).await.is_err() {
+            // Send the message and wait for it to be sunk.
+            // Stop sending more messages upon receiving a Close message
+            let msg_is_close = msg.is_close();
+            if outgoing.send(msg).await.is_err() || msg_is_close {
                 break;
             }
         }
@@ -196,6 +222,7 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
 
     let mut ping_watchdog_interval = time::interval(Duration::from_secs(config.ping_watchdog_interval_sec));
 
+    let mut wait_for_drain = false;
     tokio::pin!(receive_from_others);
     loop {
         tokio::select! {
@@ -227,6 +254,7 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
             },
 
             _ = &mut receive_from_others => {
+                wait_for_drain = true;
                 break;
             },
 
@@ -245,6 +273,13 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
 
     println!("{} disconnected", &addr);
     coordinator_tobox.send(CoordinatorCommand::ConnectionDown { addr }).expect("Error issuing command to coordinator");
+    if wait_for_drain {
+        if time::timeout(Duration::from_secs(config.max_close_timeout_sec), async {
+            while incoming.next().await.is_some() {}
+        }).await.is_err() {
+            println!("Failed to observe a client Close");
+        }
+    }
 }
 
 #[derive(Debug, Clone, ValueEnum)]
@@ -289,6 +324,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         top_message_seq: 511,
         ping_watchdog_interval_sec: 15,
         ping_watchdog_fail_cycles: 2,
+        max_close_timeout_sec: 5,
+        max_shutdown_timeout_sec: 10,
     });
 
     // Leak and downgrade the Box into a static immutable reference so it can be shared
@@ -312,11 +349,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             _ = &mut coordinator => {
+                println!("Coordinator task stopped unexpectedly!");
                 break;
             }
             _ = signal::ctrl_c() => {
+                std::mem::drop(listener);
                 break;
             }
+        }
+    }
+
+    if !coordinator.is_finished() {
+        let _ = coordinator_tobox.send(CoordinatorCommand::Shutdown);
+        std::mem::drop(coordinator_tobox);
+        if time::timeout(Duration::from_secs(config.max_shutdown_timeout_sec), &mut coordinator).await.is_err() {
+            println!("Failed to shutdown gracefully");
         }
     }
 
