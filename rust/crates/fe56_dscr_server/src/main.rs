@@ -21,9 +21,14 @@ use tokio::sync::mpsc;
 
 use tokio_tungstenite::tungstenite;
 
+use tracing::instrument;
+use tracing::level_filters::LevelFilter;
+use tracing::{trace, debug, info, warn, error};
+
 // A DSCR server implementation
 // polymeric 2026
 
+#[derive(Debug)]
 struct GlobalConfig {
     // Message parser quirks and controls
     pub parse_quirks: message::MessageParseQuirks,
@@ -63,6 +68,7 @@ struct CoordinatorState {
     shutting_down: bool,
 }
 
+#[derive(Debug)]
 enum CoordinatorCommand {
     ConnectionUp { addr: SocketAddr, tobox: mpsc::UnboundedSender<tungstenite::Message> },
     ConnectionDown { addr: SocketAddr },
@@ -71,7 +77,9 @@ enum CoordinatorCommand {
     Shutdown
 }
 
+#[instrument(skip_all)]
 async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>) {
+    info!("Started Coordinator");
     let mut coord_state = CoordinatorState {
         client_fronts: HashMap::new(),
         peers: BTreeMap::new(),
@@ -81,8 +89,9 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
     };
 
     // During program termination, once the main thread and the last Connection have dropped their mailbox handles,
-    // this loop will naturally break. After that, it's guaranteed that zero connection instances remain and zero can be created.
+    // this loop will naturally break. At that time, it's guaranteed that no connection instances remain and no more can be created.
     while let Some(cmd) = inbox.recv().await {
+        trace!("Received command: {:?}", cmd);
         match cmd {
             CoordinatorCommand::ConnectionUp { addr, tobox } => {
                 if coord_state.shutting_down {
@@ -186,15 +195,23 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
             },
         }
     }
+    info!("Stopped Coordinator");
 }
 
+#[instrument(skip_all, fields(addr = %addr))]
 async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::UnboundedSender<CoordinatorCommand>, raw_stream: TcpStream, addr: SocketAddr) {
-    println!("Incoming TCP connection from: {}", addr);
+    info!("Incoming TCP connection");
 
-    let ws_stream = tokio_tungstenite::accept_async(raw_stream)
-        .await
-        .expect("Error during WebSocket handshake occurred");
-    println!("WebSocket connection established: {}", addr);
+    let ws_stream = match tokio_tungstenite::accept_async(raw_stream).await{
+        Ok(ws_stream) => {
+            info!("WebSocket established");
+            ws_stream
+        },
+        Err(err) => {
+            warn!("Error during WebSocket handshake: {:?}", err);
+            return;
+        }
+    };
 
     // Create a channel with which the coordinator may send WebSockets messages to the connection
     let (tobox, inbox) = mpsc::unbounded_channel();
@@ -214,7 +231,11 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
             // Send the message and wait for it to be sunk.
             // Stop sending more messages upon receiving a Close message
             let msg_is_close = msg.is_close();
-            if outgoing.send(msg).await.is_err() || msg_is_close {
+            if let Err(err) = outgoing.send(msg).await {
+                debug!("Outgoing socket closed: {}", err);
+                break;
+            } else if msg_is_close {
+                debug!("Sent WebSocket Close message");
                 break;
             }
         }
@@ -227,29 +248,41 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
     loop {
         tokio::select! {
             msg_result = incoming.next() => {
-                if let Some(msg_result) = msg_result && let Ok(msg) = msg_result {
-                    println!("Received a message from {}: {:?}", addr, msg);
-                    // tungstenite will implicitly respond to pings
-                    if msg.is_pong() {
-                        client_back.ping_outstanding_cycles = 0;
-                    } else if msg.is_text() {
-                        let dscr_message = message::Message::from_str_with_quirks(&msg.into_text().unwrap(), &config.parse_quirks);
-                        if let Ok(dscr_message) = dscr_message {
-                            match dscr_message {
-                                message::Message::SetCallSign { call_sign, reconnect } => {
-                                    coordinator_tobox.send(CoordinatorCommand::SetCallSign { addr, call_sign, reconnect }).expect("Error issuing command to coordinator");
-                                },
-                                message::Message::BroadcastMessage(items) => {
-                                    if items.len() <= config.max_message_symbols {
-                                        coordinator_tobox.send(CoordinatorCommand::BroadcastMessage { addr, items }).expect("Error issuing command to coordinator");
+                match msg_result{
+                    None => {
+                        debug!("Incoming socket closed gracefully");
+                        break;
+                    },
+                    Some(Err(err)) => {
+                        debug!("Incoming WebSocket errored: {:?}", err);
+                        break;
+                    },
+                    Some(Ok(msg)) => {
+                        trace!("Received WebSocket message: {:?}", msg);
+                        match msg {
+                            tungstenite::Message::Text(utf8_bytes) => {
+                                let dscr_message = message::Message::from_str_with_quirks(&utf8_bytes, &config.parse_quirks);
+                                if let Ok(dscr_message) = dscr_message {
+                                    match dscr_message {
+                                        message::Message::SetCallSign { call_sign, reconnect } => {
+                                            coordinator_tobox.send(CoordinatorCommand::SetCallSign { addr, call_sign, reconnect }).expect("Error issuing command to coordinator");
+                                        },
+                                        message::Message::BroadcastMessage(items) => {
+                                            if items.len() <= config.max_message_symbols {
+                                                coordinator_tobox.send(CoordinatorCommand::BroadcastMessage { addr, items }).expect("Error issuing command to coordinator");
+                                            }
+                                        },
+                                        _ => {}
                                     }
-                                },
-                                _ => {}
-                            }
+                                }
+                            },
+                            // tungstenite will implicitly respond to pings
+                            tungstenite::Message::Pong(_bytes) => {
+                                client_back.ping_outstanding_cycles = 0;
+                            },
+                            _ => {}
                         }
-                    }
-                } else {
-                    break;
+                    },
                 }
             },
 
@@ -260,6 +293,7 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
 
             _ = ping_watchdog_interval.tick() => {
                 if client_back.ping_outstanding_cycles == config.ping_watchdog_fail_cycles {
+                    warn!("Timed out waiting for pong");
                     break;
                 } else if client_back.ping_outstanding_cycles == 0 {
                     let _ = tobox.send(tungstenite::Message::Ping("".into()));
@@ -271,15 +305,29 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
         }
     }
 
-    println!("{} disconnected", &addr);
     coordinator_tobox.send(CoordinatorCommand::ConnectionDown { addr }).expect("Error issuing command to coordinator");
     if wait_for_drain {
         if time::timeout(Duration::from_secs(config.max_close_timeout_sec), async {
-            while incoming.next().await.is_some() {}
+            loop {
+                match incoming.next().await {
+                    None => {
+                        debug!("Incoming socket closed gracefully");
+                        break;
+                    },
+                    Some(Err(err)) => {
+                        debug!("Incoming WebSocket errored: {:?}", err);
+                        break;
+                    },
+                    Some(Ok(msg)) => {
+                        trace!("Received WebSocket message: {:?}", msg);
+                    }
+                }
+            }
         }).await.is_err() {
-            println!("Failed to observe a client Close");
+            warn!("Timed out before observing client WebSocket Close");
         }
     }
+    info!("Connection disconnected");
 }
 
 #[derive(Debug, Clone, ValueEnum)]
@@ -292,12 +340,26 @@ enum ParserPersonality {
     DixonaryLike
 }
 
+#[derive(Debug, Clone, ValueEnum)]
+enum LogVerbosity {
+    Off,
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
 #[derive(Debug, Parser)]
 #[command(version, about, long_about = None)]
 struct Args {
     /// Controls the strictness of the server's message parser
     #[arg(short, long, value_enum, default_value_t = ParserPersonality::DixonaryLike)]
     personality: ParserPersonality,
+
+    /// Logging verbosity
+    #[arg(short, long, value_enum, default_value_t = LogVerbosity::Info)]
+    verbosity: LogVerbosity,
 
     /// Sets the bound IP address and TCP port on which to listen for unencrypted WebSockets connections
     #[arg(default_value_t = "127.0.0.1:3101".to_string())]
@@ -331,10 +393,31 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // Leak and downgrade the Box into a static immutable reference so it can be shared
     let config: &GlobalConfig = Box::leak(config);
 
-    // Create the event loop and TCP listener we'll accept connections on.
-    let try_socket = TcpListener::bind(&args.bind_addr).await;
-    let listener = try_socket.expect("Failed to bind");
-    println!("Listening on: {}", args.bind_addr);
+    // Configure the logger
+    let subscriber = tracing_subscriber::fmt()
+        // .compact()
+        .with_max_level(match args.verbosity {
+            LogVerbosity::Off => LevelFilter::OFF,
+            LogVerbosity::Error => LevelFilter::ERROR,
+            LogVerbosity::Warn => LevelFilter::WARN,
+            LogVerbosity::Info => LevelFilter::INFO,
+            LogVerbosity::Debug => LevelFilter::DEBUG,
+            LogVerbosity::Trace => LevelFilter::TRACE,
+        })
+        .finish();
+    tracing::subscriber::set_global_default(subscriber)?;
+
+    // Create the event loop and TCP listener we'll accept connections on
+    let listener = match TcpListener::bind(&args.bind_addr).await {
+        Ok(listener) => {
+            info!("Listening on: {}", args.bind_addr);
+            listener
+        },
+        Err(err) => {
+            error!("Failed to bind {}: {:?}", args.bind_addr, err);
+            return Err(err.into());
+        }
+    };
 
     let (coordinator_tobox, coordinator_inbox) = mpsc::unbounded_channel();
 
@@ -349,10 +432,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             _ = &mut coordinator => {
-                println!("Coordinator task stopped unexpectedly!");
+                error!("Coordinator task stopped unexpectedly");
                 break;
             }
             _ = signal::ctrl_c() => {
+                info!("Received process stop request");
                 std::mem::drop(listener);
                 break;
             }
@@ -363,7 +447,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let _ = coordinator_tobox.send(CoordinatorCommand::Shutdown);
         std::mem::drop(coordinator_tobox);
         if time::timeout(Duration::from_secs(config.max_shutdown_timeout_sec), &mut coordinator).await.is_err() {
-            println!("Failed to shutdown gracefully");
+            error!("Timed out trying to stop Coordinator gracefully before process exit");
         }
     }
 
