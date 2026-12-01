@@ -11,8 +11,10 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::error::Error;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
+use tokio::io::AsyncWriteExt;
 use tokio::time;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -48,6 +50,8 @@ struct GlobalConfig {
     pub max_close_timeout_sec: u64,
     // The maximum number of seconds to wait for all connections to gracefully close while the server is shutting down before dropping
     pub max_shutdown_timeout_sec: u64,
+    // If Some, path to a file on the local filesystem in which messages will be archived. If None, no such file will be written.
+    pub archive_path: Option<PathBuf>,
 }
 
 struct ClientFront {
@@ -66,6 +70,7 @@ struct CoordinatorState {
     msgs: VecDeque<message::Message>,
     seq: i64,
     shutting_down: bool,
+    message_archive_writer: Option<tokio::io::BufWriter<tokio::fs::File>>,
 }
 
 #[derive(Debug)]
@@ -86,12 +91,32 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
         msgs: VecDeque::new(),
         seq: config.bot_message_seq,
         shutting_down: false,
+        message_archive_writer: None,
     };
+
+    if let Some(archive_path) = &config.archive_path {
+        let file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(archive_path)
+            .await;
+        if let Ok(file) = file {
+            info!("Opened message archive: {:?}", archive_path);
+            let mut writer = tokio::io::BufWriter::new(file);
+            let line = format!("{},sup\n", jiff::Timestamp::now());
+            let _ = writer.write_all(&line.into_bytes()).await;
+            let _ = writer.flush().await;
+            coord_state.message_archive_writer = Some(writer);
+        } else {
+            error!("Failed to open message archive: {:?}", archive_path);
+        }
+    }
 
     // During program termination, once the main thread and the last Connection have dropped their mailbox handles,
     // this loop will naturally break. At that time, it's guaranteed that no connection instances remain and no more can be created.
     while let Some(cmd) = inbox.recv().await {
-        trace!("Received command: {:?}", cmd);
+        let now = jiff::Timestamp::now();
+        trace!("Received command [{}]: {:?}", now, cmd);
         match cmd {
             CoordinatorCommand::ConnectionUp { addr, tobox } => {
                 if coord_state.shutting_down {
@@ -108,6 +133,11 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
             CoordinatorCommand::ConnectionDown { addr } => {
                 let old_tobox = coord_state.client_fronts.remove(&addr);
                 if let Some(tobox) = old_tobox && let Some(call_sign) = tobox.call_sign {
+                    if !coord_state.shutting_down && let Some(writer) = &mut coord_state.message_archive_writer {
+                        let line = format!("{},off,{}\n", now, call_sign);
+                        let _ = writer.write_all(&line.into_bytes()).await;
+                        let _ = writer.flush().await;
+                    }
                     coord_state.peers.remove(&call_sign);
                 }
                 if !coord_state.shutting_down {
@@ -131,6 +161,12 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                         let old_entry = coord_state.peers.insert(call_sign, addr);
                         if let Some(old_peer) = old_entry {
                             coord_state.client_fronts.entry(old_peer).and_modify(|x| x.call_sign = None);
+                        } else {
+                            if let Some(writer) = &mut coord_state.message_archive_writer {
+                                let line = format!("{},onn,{}\n", now, call_sign);
+                                let _ = writer.write_all(&line.into_bytes()).await;
+                                let _ = writer.flush().await;
+                            }
                         }
                         coord_state.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
                         let _ = sender_tobox.send(tungstenite::Message::text(message::Message::ReconnectOk.to_string()));
@@ -142,7 +178,17 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                         }
                     } else {
                         if let Some(call_sign) = sender_call_sign {
+                            if let Some(writer) = &mut coord_state.message_archive_writer {
+                                let line = format!("{},off,{}\n", now, call_sign);
+                                let _ = writer.write_all(&line.into_bytes()).await;
+                                let _ = writer.flush().await;
+                            }
                             coord_state.peers.remove(&call_sign);
+                        }
+                        if let Some(writer) = &mut coord_state.message_archive_writer {
+                            let line = format!("{},onn,{}\n", now, call_sign);
+                            let _ = writer.write_all(&line.into_bytes()).await;
+                            let _ = writer.flush().await;
                         }
                         coord_state.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
                         coord_state.peers.insert(call_sign, addr);
@@ -167,6 +213,16 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 }
                 if let Some(sender) = coord_state.client_fronts.get(&addr) {
                     if let Some(call_sign) = sender.call_sign {
+                        if let Some(writer) = &mut coord_state.message_archive_writer {
+                            let mut line = format!("{},msg,{},{}", now, call_sign, coord_state.seq);
+                            for s in &items {
+                                line.push(',');
+                                line.push_str(&s.to_string());
+                            }
+                            line.push('\n');
+                            let _ = writer.write_all(&line.into_bytes()).await;
+                            let _ = writer.flush().await;
+                        }
                         let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord_state.seq, message: items };
                         if coord_state.msgs.len() >= config.max_message_history {
                             coord_state.msgs.pop_front();
@@ -184,6 +240,11 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
             CoordinatorCommand::Shutdown => {
                 if coord_state.shutting_down {
                     continue;
+                }
+                if let Some(writer) = &mut coord_state.message_archive_writer {
+                    let line = format!("{},sdn\n", now);
+                    let _ = writer.write_all(&line.into_bytes()).await;
+                    let _ = writer.flush().await;
                 }
                 coord_state.shutting_down = true;
                 for (_addr, front) in &coord_state.client_fronts {
@@ -361,6 +422,10 @@ struct Args {
     #[arg(short, long, value_enum, default_value_t = LogVerbosity::Info)]
     verbosity: LogVerbosity,
 
+    /// Path to a file on the local filesystem in which messages would be archived
+    #[arg(short, long)]
+    pub archive_path: Option<PathBuf>,
+
     /// Sets the bound IP address and TCP port on which to listen for unencrypted WebSockets connections
     #[arg(default_value_t = "127.0.0.1:3101".to_string())]
     bind_addr: String,
@@ -388,6 +453,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         ping_watchdog_fail_cycles: 2,
         max_close_timeout_sec: 5,
         max_shutdown_timeout_sec: 10,
+        archive_path: args.archive_path,
     });
 
     // Leak and downgrade the Box into a static immutable reference so it can be shared
