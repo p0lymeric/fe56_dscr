@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::error::Error;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -64,13 +65,62 @@ struct ClientBack {
     ping_outstanding_cycles: u64,
 }
 
-struct CoordinatorState {
+struct Coordinator {
     client_fronts: HashMap<SocketAddr, ClientFront>,
     peers: BTreeMap<message::IntT, SocketAddr>,
     msgs: VecDeque<message::Message>,
     seq: i64,
     shutting_down: bool,
     message_archive_writer: Option<tokio::io::BufWriter<tokio::fs::File>>,
+}
+
+impl Coordinator {
+    pub fn new() -> Self {
+        Self {
+            client_fronts: HashMap::new(),
+            peers: BTreeMap::new(),
+            msgs: VecDeque::new(),
+            seq: 0,
+            shutting_down: false,
+            message_archive_writer: None,
+        }
+    }
+
+    pub async fn archive_open(&mut self, p: &Path) -> Result<(), std::io::Error> {
+        let file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(p)
+            .await?;
+        self.message_archive_writer = Some(tokio::io::BufWriter::new(file));
+        Ok(())
+    }
+
+    pub async fn archive_write(&mut self, s: &str) {
+        if let Some(writer) = &mut self.message_archive_writer {
+            let _ = writer.write_all(s.as_bytes()).await;
+            let _ = writer.flush().await;
+        }
+    }
+
+    pub fn broadcast(&mut self, msg: &message::Message) {
+        for (_peer_call_sign, peer_socket) in &self.peers {
+            if let Some(peer) = self.client_fronts.get(peer_socket) {
+                let _ = peer.tobox.send(Self::make_dscr_wsmessage(msg));
+            }
+        }
+    }
+
+    pub fn make_dscr_wsmessage(msg: &message::Message) -> tungstenite::Message {
+        tungstenite::Message::text(msg.to_string())
+    }
+
+    pub fn make_shutdown_close_wsmessage() -> tungstenite::Message {
+        tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
+            code: tungstenite::protocol::frame::coding::CloseCode::Away,
+            reason: "server is stopping".into()
+        }))
+    }
 }
 
 #[derive(Debug)]
@@ -85,45 +135,33 @@ enum CoordinatorCommand {
 #[instrument(skip_all)]
 async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>) {
     info!("Started Coordinator");
-    let mut coord_state = CoordinatorState {
-        client_fronts: HashMap::new(),
-        peers: BTreeMap::new(),
-        msgs: VecDeque::new(),
-        seq: config.bot_message_seq,
-        shutting_down: false,
-        message_archive_writer: None,
-    };
+    let mut coord_state = Coordinator::new();
+
+    coord_state.seq = config.bot_message_seq;
 
     if let Some(archive_path) = &config.archive_path {
-        let file = tokio::fs::OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(archive_path)
-            .await;
-        if let Ok(file) = file {
-            info!("Opened message archive: {:?}", archive_path);
-            let mut writer = tokio::io::BufWriter::new(file);
-            let line = format!("{},sup\n", jiff::Timestamp::now());
-            let _ = writer.write_all(&line.into_bytes()).await;
-            let _ = writer.flush().await;
-            coord_state.message_archive_writer = Some(writer);
-        } else {
-            error!("Failed to open message archive: {:?}", archive_path);
+        match coord_state.archive_open(archive_path).await {
+            Ok(()) => {
+                info!("Opened message archive for writing");
+            },
+            Err(err) => {
+                error!("Failed to open message archive: {:?}", err);
+            }
         }
     }
+
+    coord_state.archive_write(&format!("{},sup\n", jiff::Timestamp::now())).await;
 
     // During program termination, once the main thread and the last Connection have dropped their mailbox handles,
     // this loop will naturally break. At that time, it's guaranteed that no connection instances remain and no more can be created.
     while let Some(cmd) = inbox.recv().await {
         let now = jiff::Timestamp::now();
         trace!("Received command [{}]: {:?}", now, cmd);
+
         match cmd {
             CoordinatorCommand::ConnectionUp { addr, tobox } => {
                 if coord_state.shutting_down {
-                    let _ = tobox.send(tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
-                        code: tungstenite::protocol::frame::coding::CloseCode::Away,
-                        reason: "server is stopping".into()
-                    })));
+                    let _ = tobox.send(Coordinator::make_shutdown_close_wsmessage());
                 }
                 coord_state.client_fronts.insert(addr, ClientFront {
                     call_sign: None,
@@ -133,20 +171,14 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
             CoordinatorCommand::ConnectionDown { addr } => {
                 let old_tobox = coord_state.client_fronts.remove(&addr);
                 if let Some(tobox) = old_tobox && let Some(call_sign) = tobox.call_sign {
-                    if !coord_state.shutting_down && let Some(writer) = &mut coord_state.message_archive_writer {
-                        let line = format!("{},off,{}\n", now, call_sign);
-                        let _ = writer.write_all(&line.into_bytes()).await;
-                        let _ = writer.flush().await;
+                    if !coord_state.shutting_down {
+                        coord_state.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
                     }
                     coord_state.peers.remove(&call_sign);
                 }
                 if !coord_state.shutting_down {
                     let call_signs_sorted = coord_state.peers.keys().copied().collect::<Vec<message::IntT>>();
-                    for (_peer_call_sign, peer_socket) in &coord_state.peers {
-                        if let Some(peer) = coord_state.client_fronts.get(peer_socket) {
-                            let _ = peer.tobox.send(tungstenite::Message::text(message::Message::CallSignsUpdate(call_signs_sorted.clone()).to_string()));
-                        }
-                    }
+                    coord_state.broadcast(&message::Message::CallSignsUpdate(call_signs_sorted.clone()));
                 }
             },
             CoordinatorCommand::SetCallSign { addr, call_sign, reconnect } => {
@@ -162,46 +194,30 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                         if let Some(old_peer) = old_entry {
                             coord_state.client_fronts.entry(old_peer).and_modify(|x| x.call_sign = None);
                         } else {
-                            if let Some(writer) = &mut coord_state.message_archive_writer {
-                                let line = format!("{},onn,{}\n", now, call_sign);
-                                let _ = writer.write_all(&line.into_bytes()).await;
-                                let _ = writer.flush().await;
-                            }
+                            coord_state.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
                         }
                         coord_state.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
-                        let _ = sender_tobox.send(tungstenite::Message::text(message::Message::ReconnectOk.to_string()));
+                        let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::ReconnectOk));
                     } else if coord_state.peers.contains_key(&call_sign) {
                         if sender_call_sign == Some(call_sign) {
-                            let _ = sender_tobox.send(tungstenite::Message::text(message::Message::CallSignOk(call_sign).to_string()));
+                            let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::CallSignOk(call_sign)));
                         } else {
-                            let _ = sender_tobox.send(tungstenite::Message::text(message::Message::CallSignInUse(call_sign).to_string()));
+                            let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::CallSignInUse(call_sign)));
                         }
                     } else {
                         if let Some(call_sign) = sender_call_sign {
-                            if let Some(writer) = &mut coord_state.message_archive_writer {
-                                let line = format!("{},off,{}\n", now, call_sign);
-                                let _ = writer.write_all(&line.into_bytes()).await;
-                                let _ = writer.flush().await;
-                            }
+                            coord_state.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
                             coord_state.peers.remove(&call_sign);
                         }
-                        if let Some(writer) = &mut coord_state.message_archive_writer {
-                            let line = format!("{},onn,{}\n", now, call_sign);
-                            let _ = writer.write_all(&line.into_bytes()).await;
-                            let _ = writer.flush().await;
-                        }
+                        coord_state.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
                         coord_state.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
                         coord_state.peers.insert(call_sign, addr);
-                        let _ = sender_tobox.send(tungstenite::Message::text(message::Message::CallSignOk(call_sign).to_string()));
+                        let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::CallSignOk(call_sign)));
                         let call_signs_sorted = coord_state.peers.keys().copied().collect::<Vec<message::IntT>>();
-                        for (_peer_call_sign, peer_socket) in &coord_state.peers {
-                            if let Some(peer) = coord_state.client_fronts.get(peer_socket) {
-                                let _ = peer.tobox.send(tungstenite::Message::text(message::Message::CallSignsUpdate(call_signs_sorted.clone()).to_string()));
-                            }
-                        }
+                        coord_state.broadcast(&message::Message::CallSignsUpdate(call_signs_sorted.clone()));
                         if never_registered {
                             for msg in &coord_state.msgs {
-                                let _ = sender_tobox.send(tungstenite::Message::text(msg.to_string()));
+                                let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&msg));
                             }
                         }
                     }
@@ -213,27 +229,20 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 }
                 if let Some(sender) = coord_state.client_fronts.get(&addr) {
                     if let Some(call_sign) = sender.call_sign {
-                        if let Some(writer) = &mut coord_state.message_archive_writer {
-                            let mut line = format!("{},msg,{},{}", now, call_sign, coord_state.seq);
-                            for s in &items {
-                                line.push(',');
-                                line.push_str(&s.to_string());
-                            }
-                            line.push('\n');
-                            let _ = writer.write_all(&line.into_bytes()).await;
-                            let _ = writer.flush().await;
+                        let mut line = format!("{},msg,{},{}", now, call_sign, coord_state.seq);
+                        for s in &items {
+                            line.push(',');
+                            line.push_str(&s.to_string());
                         }
+                        line.push('\n');
+                        coord_state.archive_write(&line).await;
                         let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord_state.seq, message: items };
                         if coord_state.msgs.len() >= config.max_message_history {
                             coord_state.msgs.pop_front();
                         }
                         coord_state.msgs.push_back(r_message.clone());
                         coord_state.seq = if coord_state.seq == config.top_message_seq { config.bot_message_seq } else {coord_state.seq + 1};
-                        for (_peer_call_sign, peer_socket) in &coord_state.peers {
-                            if let Some(peer) = coord_state.client_fronts.get(peer_socket) {
-                                let _ = peer.tobox.send(tungstenite::Message::text(r_message.to_string()));
-                            }
-                        }
+                        coord_state.broadcast(&r_message);
                     }
                 }
             },
@@ -241,17 +250,10 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 if coord_state.shutting_down {
                     continue;
                 }
-                if let Some(writer) = &mut coord_state.message_archive_writer {
-                    let line = format!("{},sdn\n", now);
-                    let _ = writer.write_all(&line.into_bytes()).await;
-                    let _ = writer.flush().await;
-                }
+                coord_state.archive_write(&format!("{},sdn\n", now)).await;
                 coord_state.shutting_down = true;
                 for (_addr, front) in &coord_state.client_fronts {
-                    let _ = front.tobox.send(tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
-                        code: tungstenite::protocol::frame::coding::CloseCode::Away,
-                        reason: "server is stopping".into()
-                    })));
+                    let _ = front.tobox.send(Coordinator::make_shutdown_close_wsmessage());
                 }
             },
         }
