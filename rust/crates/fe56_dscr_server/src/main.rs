@@ -55,9 +55,10 @@ struct GlobalConfig {
     pub archive_path: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone)]
 struct ClientFront {
-    call_sign: Option<message::IntT>,
     tobox: mpsc::UnboundedSender<tungstenite::Message>,
+    call_sign: Option<message::IntT>,
 }
 
 struct ClientBack {
@@ -103,11 +104,48 @@ impl Coordinator {
         }
     }
 
-    pub fn broadcast(&mut self, msg: &message::Message) {
-        for (_peer_call_sign, peer_socket) in &self.peers {
-            if let Some(peer) = self.client_fronts.get(peer_socket) {
-                let _ = peer.tobox.send(Self::make_dscr_wsmessage(msg));
+    pub fn unicast_ws(&self, front: &ClientFront, msg: tungstenite::Message) {
+        let _ = front.tobox.send(msg);
+    }
+
+    pub fn conncast_ws(&self, msg: tungstenite::Message) {
+        for (_addr, front) in &self.client_fronts {
+            self.unicast_ws(front, msg.clone());
+        }
+    }
+
+    pub fn peercast_ws(&self, msg: tungstenite::Message) {
+        for (_call_sign, addr) in &self.peers {
+            if let Some(peer) = self.client_fronts.get(addr) {
+                self.unicast_ws(peer, msg.clone());
             }
+        }
+    }
+
+    pub fn unicast_dscr(&self, front: &ClientFront, msg: &message::Message) {
+        self.unicast_ws(front, Self::make_dscr_wsmessage(msg));
+    }
+
+    pub fn peercast_dscr(&self, msg: &message::Message) {
+        self.peercast_ws(Self::make_dscr_wsmessage(msg));
+    }
+
+    pub fn register(&mut self, addr: SocketAddr, call_sign: message::IntT) -> Option<SocketAddr> {
+        let old_addr = self.peers.insert(call_sign, addr);
+        if let Some(old_addr) = old_addr {
+            self.client_fronts.entry(old_addr).and_modify(|x| x.call_sign = None);
+        }
+        self.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
+        old_addr
+    }
+
+    pub fn disconnect(&mut self, addr: SocketAddr) -> Option<message::IntT> {
+        let old_front = self.client_fronts.remove(&addr);
+        if let Some(old_front) = old_front && let Some(old_call_sign) = old_front.call_sign {
+            self.peers.remove(&old_call_sign);
+            Some(old_call_sign)
+        } else {
+            None
         }
     }
 
@@ -135,12 +173,12 @@ enum CoordinatorCommand {
 #[instrument(skip_all)]
 async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedReceiver<CoordinatorCommand>) {
     info!("Started Coordinator");
-    let mut coord_state = Coordinator::new();
+    let mut coord = Coordinator::new();
 
-    coord_state.seq = config.bot_message_seq;
+    coord.seq = config.bot_message_seq;
 
     if let Some(archive_path) = &config.archive_path {
-        match coord_state.archive_open(archive_path).await {
+        match coord.archive_open(archive_path).await {
             Ok(()) => {
                 info!("Opened message archive for writing");
             },
@@ -150,7 +188,7 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
         }
     }
 
-    coord_state.archive_write(&format!("{},sup\n", jiff::Timestamp::now())).await;
+    coord.archive_write(&format!("{},sup\n", jiff::Timestamp::now())).await;
 
     // During program termination, once the main thread and the last Connection have dropped their mailbox handles,
     // this loop will naturally break. At that time, it's guaranteed that no connection instances remain and no more can be created.
@@ -160,101 +198,91 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
 
         match cmd {
             CoordinatorCommand::ConnectionUp { addr, tobox } => {
-                if coord_state.shutting_down {
-                    let _ = tobox.send(Coordinator::make_shutdown_close_wsmessage());
-                }
-                coord_state.client_fronts.insert(addr, ClientFront {
-                    call_sign: None,
+                let sender = ClientFront {
                     tobox,
-                });
+                    call_sign: None,
+                };
+                if coord.shutting_down {
+                    coord.unicast_ws(&sender, Coordinator::make_shutdown_close_wsmessage());
+                }
+                coord.client_fronts.insert(addr, sender);
             },
             CoordinatorCommand::ConnectionDown { addr } => {
-                let old_tobox = coord_state.client_fronts.remove(&addr);
-                if let Some(tobox) = old_tobox && let Some(call_sign) = tobox.call_sign {
-                    if !coord_state.shutting_down {
-                        coord_state.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
+                if let Some(call_sign) = coord.disconnect(addr) {
+                    if !coord.shutting_down {
+                        coord.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
                     }
-                    coord_state.peers.remove(&call_sign);
                 }
-                if !coord_state.shutting_down {
-                    let call_signs_sorted = coord_state.peers.keys().copied().collect::<Vec<message::IntT>>();
-                    coord_state.broadcast(&message::Message::CallSignsUpdate(call_signs_sorted.clone()));
+                if !coord.shutting_down {
+                    coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
                 }
             },
             CoordinatorCommand::SetCallSign { addr, call_sign, reconnect } => {
-                if coord_state.shutting_down {
+                if coord.shutting_down {
                     continue;
                 }
-                if let Some(sender) = coord_state.client_fronts.get(&addr) {
-                    let sender_call_sign = sender.call_sign;
-                    let sender_tobox = sender.tobox.clone();
-                    let never_registered = sender_call_sign.is_none();
+                if let Some(sender) = coord.client_fronts.get(&addr) {
+                    // Clone sender to relinquish a borrow into coord >:(
+                    let sender = &sender.clone();
+                    let never_registered = sender.call_sign.is_none();
                     if reconnect && never_registered {
-                        let old_entry = coord_state.peers.insert(call_sign, addr);
-                        if let Some(old_peer) = old_entry {
-                            coord_state.client_fronts.entry(old_peer).and_modify(|x| x.call_sign = None);
-                        } else {
-                            coord_state.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
+                        if coord.register(addr, call_sign).is_none() {
+                            coord.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
                         }
-                        coord_state.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
-                        let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::ReconnectOk));
-                    } else if coord_state.peers.contains_key(&call_sign) {
-                        if sender_call_sign == Some(call_sign) {
-                            let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::CallSignOk(call_sign)));
+                        coord.unicast_dscr(sender, &message::Message::ReconnectOk);
+                    } else if coord.peers.contains_key(&call_sign) {
+                        if sender.call_sign == Some(call_sign) {
+                            coord.unicast_dscr(sender, &message::Message::CallSignOk(call_sign));
                         } else {
-                            let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::CallSignInUse(call_sign)));
+                            coord.unicast_dscr(sender, &message::Message::CallSignInUse(call_sign));
                         }
                     } else {
-                        if let Some(call_sign) = sender_call_sign {
-                            coord_state.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
-                            coord_state.peers.remove(&call_sign);
+                        if let Some(call_sign) = sender.call_sign {
+                            coord.peers.remove(&call_sign);
+                            coord.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
                         }
-                        coord_state.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
-                        coord_state.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
-                        coord_state.peers.insert(call_sign, addr);
-                        let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&message::Message::CallSignOk(call_sign)));
-                        let call_signs_sorted = coord_state.peers.keys().copied().collect::<Vec<message::IntT>>();
-                        coord_state.broadcast(&message::Message::CallSignsUpdate(call_signs_sorted.clone()));
+                        coord.register(addr, call_sign);
+                        coord.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
+                        coord.unicast_dscr(sender, &message::Message::CallSignOk(call_sign));
+                        coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
                         if never_registered {
-                            for msg in &coord_state.msgs {
-                                let _ = sender_tobox.send(Coordinator::make_dscr_wsmessage(&msg));
+                            for msg in &coord.msgs {
+                                coord.unicast_dscr(sender, &msg);
                             }
                         }
                     }
                 }
             },
             CoordinatorCommand::BroadcastMessage { addr, items } => {
-                if coord_state.shutting_down {
+                if coord.shutting_down {
                     continue;
                 }
-                if let Some(sender) = coord_state.client_fronts.get(&addr) {
+                if let Some(sender) = coord.client_fronts.get(&addr) {
                     if let Some(call_sign) = sender.call_sign {
-                        let mut line = format!("{},msg,{},{}", now, call_sign, coord_state.seq);
+                        let mut line = format!("{},msg,{},{}", now, call_sign, coord.seq);
                         for s in &items {
                             line.push(',');
                             line.push_str(&s.to_string());
                         }
                         line.push('\n');
-                        coord_state.archive_write(&line).await;
-                        let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord_state.seq, message: items };
-                        if coord_state.msgs.len() >= config.max_message_history {
-                            coord_state.msgs.pop_front();
+                        coord.archive_write(&line).await;
+                        let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord.seq, message: items };
+                        coord.seq = if coord.seq == config.top_message_seq { config.bot_message_seq } else { coord.seq + 1 };
+                        coord.peercast_dscr(&r_message);
+                        if coord.msgs.len() >= config.max_message_history {
+                            coord.msgs.pop_front();
                         }
-                        coord_state.msgs.push_back(r_message.clone());
-                        coord_state.seq = if coord_state.seq == config.top_message_seq { config.bot_message_seq } else {coord_state.seq + 1};
-                        coord_state.broadcast(&r_message);
+                        coord.msgs.push_back(r_message);
                     }
                 }
             },
             CoordinatorCommand::Shutdown => {
-                if coord_state.shutting_down {
+                if coord.shutting_down {
                     continue;
                 }
-                coord_state.archive_write(&format!("{},sdn\n", now)).await;
-                coord_state.shutting_down = true;
-                for (_addr, front) in &coord_state.client_fronts {
-                    let _ = front.tobox.send(Coordinator::make_shutdown_close_wsmessage());
-                }
+                coord.archive_write(&format!("{},sdn\n", now)).await;
+                coord.shutting_down = true;
+                coord.conncast_ws(Coordinator::make_shutdown_close_wsmessage());
             },
         }
     }
