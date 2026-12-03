@@ -140,6 +140,10 @@ std::optional<DscrMessage> DscrMessage::decode(int kind, const QVariant &msg) {
     }
 }
 
+bool DscrTransmission::operator==(const DscrTransmission &other) const {
+    return this->from == other.from && this->sequenceNum == other.sequenceNum && this->symbols == other.symbols;
+}
+
 std::optional<DscrTransmission> DscrTransmission::fromDscrRMessage(const DscrMessage &msg) {
     if(msg.signifier != 'R' || msg.integers.size() < 2) {
         return std::nullopt;

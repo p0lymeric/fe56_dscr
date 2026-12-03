@@ -173,7 +173,7 @@ bool Database::migrate() {
         QString backupFileNameBase = this->dbConn.databaseName() + QString(".v%1").arg(userVersion, 4, 10, '0');
         QString backupFileName = backupFileNameBase + ".updateattempt0.bak";
         for(int i = 1; QFile::exists(backupFileName); i++) {
-            backupFileName = backupFileNameBase + QString(".attempt%1.bak").arg(i);
+            backupFileName = backupFileNameBase + QString(".updateattempt%1.bak").arg(i);
         }
         if(!query.prepare("VACUUM INTO ?")) {
             return false;
@@ -186,6 +186,11 @@ bool Database::migrate() {
         return this->scopedTransaction([userVersion](Database &db) -> bool {
             if(userVersion == 1) {
                 if(!executeTrustedSqlFile(db, ":/sql/migrate_0001_to_0002.sql")) {
+                    return false;
+                }
+            }
+            if(userVersion <= 2) {
+                if(!executeTrustedSqlFile(db, ":/sql/migrate_0002_to_0003.sql")) {
                     return false;
                 }
             }

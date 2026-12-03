@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <limits>
 #include <variant>
 #include <QDateTime>
 #include <QSpan>
@@ -23,6 +24,13 @@ struct DscrTransmission {
     qint64 from;
     std::optional<qint64> sequenceNum;
     QVector<qint64> symbols;
+
+    bool operator==(const DscrTransmission &other) const;
+    friend size_t qHash(const DscrTransmission &key, size_t seed = 0) {
+        // std::numeric_limits<qint64>::min() is technically an in-domain sequenceNum value,
+        // but negative min is highly pathological and in-domain collisions are acceptable for hashing
+        return qHashMulti(seed, key.from, key.sequenceNum.value_or(std::numeric_limits<qint64>::min()), key.symbols);
+    }
 
     static std::optional<DscrTransmission> fromDscrRMessage(const DscrMessage &msg);
     static std::optional<DscrTransmission> fromDscrMMessage(const DscrMessage &msg, qint64 from);

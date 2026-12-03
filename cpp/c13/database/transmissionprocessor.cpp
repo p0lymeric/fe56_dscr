@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <optional>
-// #include <tuple>
 #include <QSqlError>
 
 TransmissionProcessor::TransmissionProcessor(QObject *parent) : QObject{parent} {
@@ -60,29 +59,45 @@ bool TransmissionProcessor::init(Database *db, Settings *settings) {
                     return false;
                 }
 
-                // const int MAX_ITEMS_IN_RX_DEDUPE_BUFFER = 128;
-                // const int MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED = 16;
-                // QSet<std::tuple<qint64, qint64, QVector<qint64>>> rxDeduplicationBuffer;
-                // QVector<std::tuple<qint64, QVector<qint64>>> txOutstandingUnmatchedBuffer;
-                // bool checkForDuplicates = false;
+                QHash<DscrTransmission, qsizetype> rxDeduplicationHash;
+                QList<DscrTransmission> rxDeduplicationQueue;
+                bool rxDeduplicationActive = false;
+                QList<std::tuple<qint64, DscrTransmission, qsizetype>> txUnmatchedBuffer;
 
                 std::optional<qint64> desiredCallsign;
                 std::optional<qint64> actualCallsign;
                 std::optional<qint64> lastSessionId;
 
+                bool isDuplicate;
+                std::optional<qint64> matchedTxId;
+
                 while(select->next()) {
                     qint64 id = select->value(0).toLongLong();
                     qint64 sessionId = select->value(1).toLongLong();
-                    int direction = select->value(2).toInt();
+                    TransmissionProcessorDirection direction = static_cast<TransmissionProcessorDirection>(select->value(2).toInt());
                     int kind = select->value(3).toInt();
                     QVariant dbMsg = select->value(4);
                     if(!lastSessionId.has_value() || sessionId != *lastSessionId) {
                         lastSessionId = sessionId;
                         desiredCallsign = std::nullopt;
                         actualCallsign = std::nullopt;
+                        rxDeduplicationActive = true;
+                        txUnmatchedBuffer.clear();
                     }
                     auto msg = DscrMessage::decode(kind, dbMsg);
-                    if(msg.has_value() && !processMessage(desiredCallsign, actualCallsign, id, direction, *msg)) {
+                    if(msg.has_value() && !processMessage(
+                        desiredCallsign,
+                        actualCallsign,
+                        id,
+                        direction,
+                        *msg,
+                        rxDeduplicationHash,
+                        rxDeduplicationQueue,
+                        rxDeduplicationActive,
+                        txUnmatchedBuffer,
+                        isDuplicate,
+                        matchedTxId
+                    )) {
                         return false;
                     }
                 }
@@ -96,6 +111,14 @@ bool TransmissionProcessor::init(Database *db, Settings *settings) {
         return true;
     })) {
         return false;
+    }
+
+    // load the deduplication buffer
+    // TODO getDbTransmissions also scans messages for attachments, which is slightly wasteful
+    QVector<DscrTransmissionDbLinked> deDupeTransmissions = this->getDbTransmissions(EncKeySelect { true, true, false, 0 }, TransmissionProcessor::MAX_ITEMS_IN_RX_DEDUPE_BUFFER);
+    for(auto &trns : deDupeTransmissions) {
+        this->rxDeduplicationQueue.push_back(trns.msg);
+        this->rxDeduplicationHash[trns.msg]++;
     }
 
     return true;
@@ -181,12 +204,28 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
 void TransmissionProcessor::onWsMessageLogConnected(const QDateTime &/*time*/, qint64 /*sessionId*/) {
     this->desiredCallsign = std::nullopt;
     this->actualCallsign = std::nullopt;
+    this->rxDeduplicationActive = true;
+    this->txUnmatchedBuffer.clear();
 }
 void TransmissionProcessor::onWsMessageLogDscrTransmissionSent(const QDateTime &time, qint64 msgId, const DscrMessage &msg) {
-    this->processMessage(this->desiredCallsign, this->actualCallsign, msgId, 1, msg);
-    // TODO AFTER IMPLEMENTING MATCHING NEED TO SIGNAL TO CHATMODEL THAT A SENT MESSAGE WAS PAIRED!!!!
+    bool isDuplicate;
+    std::optional<qint64> matchedTxId;
+    this->processMessage(
+        this->desiredCallsign,
+        this->actualCallsign,
+        msgId,
+        TransmissionProcessorDirection::Tx,
+        msg,
+        this->rxDeduplicationHash,
+        this->rxDeduplicationQueue,
+        this->rxDeduplicationActive,
+        this->txUnmatchedBuffer,
+        isDuplicate,
+        matchedTxId
+    );
     switch(msg.signifier) {
         case 'M': {
+            // TODO IF ORIGINS 2/3 ARE ROUTED THROUGH NEED TO SIGNAL TO CHATMODEL THAT A SENT MESSAGE WAS PAIRED!!!!
             if(this->actualCallsign.has_value()) {
                 auto transmission = DscrTransmission::fromDscrMMessage(msg, *this->actualCallsign);
                 if(transmission.has_value()) {
@@ -212,26 +251,42 @@ void TransmissionProcessor::onWsMessageLogDscrTransmissionSent(const QDateTime &
     }
 }
 void TransmissionProcessor::onWsMessageLogDscrTransmissionReceived(const QDateTime &time, qint64 msgId, const DscrMessage &msg) {
-    this->processMessage(this->desiredCallsign, this->actualCallsign, msgId, 0, msg);
-    // TODO AFTER IMPLEMENTING DEDUPLICATION NEED TO NOT PUSH A MESSAGE IF IT WAS DEDUPLICATED!!!!
+    bool isDuplicate;
+    std::optional<qint64> matchedTxId;
+    this->processMessage(
+        this->desiredCallsign,
+        this->actualCallsign,
+        msgId,
+        TransmissionProcessorDirection::Rx,
+        msg,
+        this->rxDeduplicationHash,
+        this->rxDeduplicationQueue,
+        this->rxDeduplicationActive,
+        this->txUnmatchedBuffer,
+        isDuplicate,
+        matchedTxId
+    );
     switch(msg.signifier) {
         case 'R': {
             // Received Message
-            auto transmission = DscrTransmission::fromDscrRMessage(msg);
-            if(transmission.has_value()) {
-                std::optional<qint64> encKey = std::nullopt;
-                if(transmission->symbols.size() >= 2) {
-                    if(transmission->symbols[0] == -65535) {
-                        encKey = transmission->symbols[1];
+            // TODO IF ORIGINS 2/3 ARE ROUTED THROUGH NEED TO SIGNAL TO CHATMODEL THAT A SENT MESSAGE WAS PAIRED!!!!
+            if(!isDuplicate) {
+                auto transmission = DscrTransmission::fromDscrRMessage(msg);
+                if(transmission.has_value()) {
+                    std::optional<qint64> encKey = std::nullopt;
+                    if(transmission->symbols.size() >= 2) {
+                        if(transmission->symbols[0] == -65535) {
+                            encKey = transmission->symbols[1];
+                        }
                     }
+                    emit this->dscrTransmissionReceived(DscrTransmissionDbLinked {
+                        time,
+                        msgId,
+                        encKey,
+                        *transmission,
+                        DscrSpecialSequence::findAll(transmission->symbols)
+                    });
                 }
-                emit this->dscrTransmissionReceived(DscrTransmissionDbLinked {
-                    time,
-                    msgId,
-                    encKey,
-                    *transmission,
-                    DscrSpecialSequence::findAll(transmission->symbols)
-                });
             }
             break;
         }
@@ -243,13 +298,27 @@ void TransmissionProcessor::onWsMessageLogDscrTransmissionReceived(const QDateTi
     }
 }
 
-bool TransmissionProcessor::processMessage(std::optional<qint64> &desiredCallsign, std::optional<qint64> &actualCallsign, qint64 id, int direction, const DscrMessage &msg) {
+bool TransmissionProcessor::processMessage(
+    std::optional<qint64> &desiredCallsign,
+    std::optional<qint64> &actualCallsign,
+    qint64 id,
+    TransmissionProcessorDirection direction,
+    const DscrMessage &msg,
+    QHash<DscrTransmission, qsizetype> &rxDeduplicationHash,
+    QList<DscrTransmission> &rxDeduplicationQueue,
+    bool &rxDeduplicationActive,
+    QList<std::tuple<qint64, DscrTransmission, qsizetype>> &txUnmatchedBuffer,
+    bool &isDuplicate,
+    std::optional<qint64> &matchedTxId
+) {
     qint64 callsign = 0;
     QVariant seq = QVariant();
     QVariant encKey = QVariant();
-    int origin = 0;
+    TransmissionProcessorOrigin origin = TransmissionProcessorOrigin::RFromOther;
     bool duplicate = false;
-    if(direction == 1) {
+    isDuplicate = false;
+    matchedTxId = std::nullopt;
+    if(direction == TransmissionProcessorDirection::Tx) {
         switch(msg.signifier) {
             case 'M': {
                 if(!actualCallsign.has_value()) {
@@ -262,9 +331,12 @@ bool TransmissionProcessor::processMessage(std::optional<qint64> &desiredCallsig
                         encKey = msg.integers[1];
                     }
                 }
-                origin = 2;
-                // duplicate = false;
-                // TODO push into the tx unmatched buffer
+                origin = TransmissionProcessorOrigin::MFromMeUnmatched;
+                duplicate = false;
+                if(txUnmatchedBuffer.size() >= TransmissionProcessor::MAX_M_MSG_IN_TX_UNMATCHED_BUFFER) {
+                    txUnmatchedBuffer.pop_front();
+                }
+                txUnmatchedBuffer.push_back(std::tuple(id, DscrTransmission { callsign, std::nullopt, msg.integers }, TransmissionProcessor::MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED));
                 break;
             }
             case 'S':{
@@ -278,7 +350,7 @@ bool TransmissionProcessor::processMessage(std::optional<qint64> &desiredCallsig
         }
     } else {
         switch(msg.signifier) {
-            case 'R':
+            case 'R': {
                 // log_wsmessages.direction: Rx=0, Tx=1
                 // memo_transmissions.origin: RFromOther=0, RFromMe=1, MFromMeUnmatched=2, MFromMeMatched=3
                 if(msg.integers.size() < 2) {
@@ -292,14 +364,63 @@ bool TransmissionProcessor::processMessage(std::optional<qint64> &desiredCallsig
                         encKey = msg.integers[3];
                     }
                 }
-                origin = callsign == actualCallsign ? 1 : 0;
-                // TODO check against the rx deduplication buffer
-                // duplicate = false;
-                // ^^^ TODO
-                // TODO push into the rx deduplication buffer
-                // TODO check against the tx unmatched buffer
-                // TODO evict from the txt tx unmatched buffer
+                origin = TransmissionProcessorOrigin::RFromOther;
+                // Check for RX duplicate
+                DscrTransmission rxTransmission = DscrTransmission { callsign, msg.integers[1], msg.integers.mid(2) };
+                if(rxDeduplicationActive && rxDeduplicationHash.contains(rxTransmission)) {
+                    duplicate = true;
+                    isDuplicate = true;
+                } else {
+                    rxDeduplicationActive = false;
+                    if(rxDeduplicationQueue.size() >= TransmissionProcessor::MAX_ITEMS_IN_RX_DEDUPE_BUFFER) {
+                        auto front = rxDeduplicationQueue.takeFirst();
+                        auto frontit = rxDeduplicationHash.find(front);
+                        if(frontit != rxDeduplicationHash.end()) {
+                            if(frontit.value() == 1) {
+                                rxDeduplicationHash.erase(frontit);
+                            } else {
+                                frontit.value()--;
+                            }
+                        }
+                    }
+                    rxDeduplicationQueue.push_back(rxTransmission);
+                    rxDeduplicationHash[rxTransmission]++;
+                }
+                // Check for TX match
+                if(!duplicate) {
+                    DscrTransmission rxTransmission = DscrTransmission { callsign, std::nullopt, msg.integers.mid(2) };
+                    // call prepMarkMFromMeMatched, delete
+                    auto match = std::find_if(txUnmatchedBuffer.begin(), txUnmatchedBuffer.end(), [&](const auto &v) {
+                        return std::get<1>(v) == rxTransmission;
+                    });
+                    if(match != txUnmatchedBuffer.end()) {
+                        // NB if the transmission is also an RX duplicate we'll classify it as RFromOther for simplicity
+                        origin = TransmissionProcessorOrigin::RFromMe;
+                        matchedTxId = std::get<0>(*match);
+                        this->db->bindStatement(this->prepMarkMFromMeMatched, {
+                            { ":wsmessage_id", std::get<0>(*match) },
+                        });
+                        if(!this->prepMarkMFromMeMatched.exec()) {
+                            this->prepMarkMFromMeMatched.finish();
+                            return false;
+                        }
+                        this->prepMarkMFromMeMatched.finish();
+                        txUnmatchedBuffer.erase(match);
+                    }
+                    for(auto &[a, b, c] : txUnmatchedBuffer) {
+                        c--;
+                    }
+                    while(!txUnmatchedBuffer.isEmpty()) {
+                        auto &[a, b, c] = txUnmatchedBuffer.front();
+                        if(c <= 0) {
+                            txUnmatchedBuffer.pop_front();
+                        } else {
+                            break;
+                        }
+                    }
+                }
                 break;
+            }
             case 'K':
                 // Call sign OK
                 if(msg.integers.size() > 0) {
@@ -322,7 +443,7 @@ bool TransmissionProcessor::processMessage(std::optional<qint64> &desiredCallsig
         { ":callsign", callsign },
         { ":seq", seq },
         { ":enc_key", encKey },
-        { ":origin", origin },
+        { ":origin", static_cast<int>(origin) },
         { ":duplicate", duplicate },
     });
     if(!this->prepInsertIntoMemoTransmissions.exec()) {
