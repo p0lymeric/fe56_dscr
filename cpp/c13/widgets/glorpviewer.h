@@ -42,11 +42,13 @@ protected:
 private:
     void cleanup();
 
+    bool m_initialized = false;
+
     MeshInstanceCollection m_spheres;
     MeshInstanceCollection m_cubes;
     QOpenGLShaderProgram *m_program = nullptr;
 
-    bool m_drawInstancesDirty = false;;
+    bool m_drawInstancesDirty = false;
     float m_boundingSphereRadius = 0.0f;
     float m_currentDrawboxAspectRatio = 1.0f;
 };

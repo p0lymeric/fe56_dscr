@@ -71,7 +71,7 @@ static const GLuint UNIT_CUBE_GL_INDICES[36] = {
     // -Z
     20, 21, 22,
     20, 22, 23,
-};;
+};
 
 static GLubyte lerp(GLubyte start, GLubyte end, float mix) {
     return std::lround(float(start) * (1.0f - mix) + float(end) * mix);
@@ -279,6 +279,8 @@ void GlOrPViewer::initializeGL() {
     initializeMeshInstanceCollection(this->m_cubes, m_program, UNIT_CUBE_GL_VERTICES, sizeof(UNIT_CUBE_GL_VERTICES), UNIT_CUBE_GL_INDICES, sizeof(UNIT_CUBE_GL_INDICES), sizeof(UNIT_CUBE_GL_INDICES) / sizeof(GLuint));
 
     connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &GlOrPViewer::cleanup);
+
+    this->m_initialized = true;
 }
 
 void GlOrPViewer::resizeGL(int w, int h) {
@@ -340,6 +342,10 @@ void GlOrPViewer::paintGL() {
 }
 
 void GlOrPViewer::cleanup() {
+    if(!this->m_initialized) {
+        return;
+    }
+
     this->makeCurrent();
 
     delete this->m_program;
@@ -357,4 +363,6 @@ void GlOrPViewer::cleanup() {
 
     this->doneCurrent();
     disconnect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &GlOrPViewer::cleanup);
+
+    this->m_initialized = false;
 }
