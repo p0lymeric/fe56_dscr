@@ -51,8 +51,12 @@ struct GlobalConfig {
     pub max_close_timeout_sec: u64,
     // The maximum number of seconds to wait for all connections to gracefully close while the server is shutting down before dropping
     pub max_shutdown_timeout_sec: u64,
-    // If Some, path to a file on the local filesystem in which messages will be archived. If None, no such file will be written.
+    // If Some, path to a file on the local filesystem in which messages will be archived. If None, no such file will be written
     pub archive_path: Option<PathBuf>,
+    // Allow S,callsign,0 reconnect requests to be processed
+    pub support_s_reconnect: bool,
+    // Allow negative callsigns to be used by clients
+    pub support_negative_call_signs: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -104,39 +108,47 @@ impl Coordinator {
         }
     }
 
-    pub fn unicast_ws(&self, front: &ClientFront, msg: tungstenite::Message) {
+    pub fn unicast_ws(front: &ClientFront, msg: tungstenite::Message) {
         let _ = front.tobox.send(msg);
     }
 
     pub fn conncast_ws(&self, msg: tungstenite::Message) {
         for (_addr, front) in &self.client_fronts {
-            self.unicast_ws(front, msg.clone());
+            Self::unicast_ws(front, msg.clone());
         }
     }
 
     pub fn peercast_ws(&self, msg: tungstenite::Message) {
         for (_call_sign, addr) in &self.peers {
             if let Some(peer) = self.client_fronts.get(addr) {
-                self.unicast_ws(peer, msg.clone());
+                Self::unicast_ws(peer, msg.clone());
             }
         }
     }
 
-    pub fn unicast_dscr(&self, front: &ClientFront, msg: &message::Message) {
-        self.unicast_ws(front, Self::make_dscr_wsmessage(msg));
+    pub fn unicast_dscr(front: &ClientFront, msg: &message::Message) {
+        Self::unicast_ws(front, Self::make_dscr_wsmessage(msg));
     }
 
     pub fn peercast_dscr(&self, msg: &message::Message) {
         self.peercast_ws(Self::make_dscr_wsmessage(msg));
     }
 
-    pub fn register(&mut self, addr: SocketAddr, call_sign: message::IntT) -> Option<SocketAddr> {
-        let old_addr = self.peers.insert(call_sign, addr);
-        if let Some(old_addr) = old_addr {
-            self.client_fronts.entry(old_addr).and_modify(|x| x.call_sign = None);
+    pub fn register(&mut self, addr: SocketAddr, call_sign: message::IntT) -> Option<&ClientFront> {
+        if let Some(sender_front) = self.client_fronts.get_mut(&addr) {
+            if sender_front.call_sign == Some(call_sign) {
+                return None;
+            }
+            sender_front.call_sign = Some(call_sign);
+            let old_addr = self.peers.insert(call_sign, addr);
+            if let Some(old_addr) = old_addr {
+                if let Some(old_front) = self.client_fronts.get_mut(&old_addr) {
+                    old_front.call_sign = None;
+                    return Some(old_front);
+                }
+            }
         }
-        self.client_fronts.entry(addr).and_modify(|x| x.call_sign = Some(call_sign));
-        old_addr
+        None
     }
 
     pub fn disconnect(&mut self, addr: SocketAddr) -> Option<message::IntT> {
@@ -153,7 +165,14 @@ impl Coordinator {
         tungstenite::Message::text(msg.to_string())
     }
 
-    pub fn make_shutdown_close_wsmessage() -> tungstenite::Message {
+    pub fn make_close_1000_replaced_wsmessage() -> tungstenite::Message {
+        tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
+            code: tungstenite::protocol::frame::coding::CloseCode::Normal,
+            reason: "replaced by reconnect".into()
+        }))
+    }
+
+    pub fn make_close_1001_stopping_wsmessage() -> tungstenite::Message {
         tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
             code: tungstenite::protocol::frame::coding::CloseCode::Away,
             reason: "server is stopping".into()
@@ -203,7 +222,7 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                     call_sign: None,
                 };
                 if coord.shutting_down {
-                    coord.unicast_ws(&sender, Coordinator::make_shutdown_close_wsmessage());
+                    Coordinator::unicast_ws(&sender, Coordinator::make_close_1001_stopping_wsmessage());
                 }
                 coord.client_fronts.insert(addr, sender);
             },
@@ -211,10 +230,8 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 if let Some(call_sign) = coord.disconnect(addr) {
                     if !coord.shutting_down {
                         coord.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
+                        coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
                     }
-                }
-                if !coord.shutting_down {
-                    coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
                 }
             },
             CoordinatorCommand::SetCallSign { addr, call_sign, reconnect } => {
@@ -222,32 +239,38 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                     continue;
                 }
                 if let Some(sender) = coord.client_fronts.get(&addr) {
-                    // Clone sender to relinquish a borrow into coord >:(
-                    let sender = &sender.clone();
                     let never_registered = sender.call_sign.is_none();
                     if reconnect && never_registered {
-                        if coord.register(addr, call_sign).is_none() {
-                            coord.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
+                        Coordinator::unicast_dscr(sender, &message::Message::ReconnectOk);
+                        match coord.register(addr, call_sign) {
+                            Some(old_front) => {
+                                Coordinator::unicast_ws(old_front, Coordinator::make_close_1000_replaced_wsmessage());
+                            },
+                            None => {
+                                coord.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
+                                coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
+                            }
                         }
-                        coord.unicast_dscr(sender, &message::Message::ReconnectOk);
                     } else if coord.peers.contains_key(&call_sign) {
                         if sender.call_sign == Some(call_sign) {
-                            coord.unicast_dscr(sender, &message::Message::CallSignOk(call_sign));
+                            Coordinator::unicast_dscr(sender, &message::Message::CallSignOk(call_sign));
                         } else {
-                            coord.unicast_dscr(sender, &message::Message::CallSignInUse(call_sign));
+                            Coordinator::unicast_dscr(sender, &message::Message::CallSignInUse(call_sign));
                         }
                     } else {
+                        // Clone sender to relinquish a borrow into coord so that call signs can be broadcast before unicasting previous messages
+                        let sender = &sender.clone();
+                        Coordinator::unicast_dscr(sender, &message::Message::CallSignOk(call_sign));
                         if let Some(call_sign) = sender.call_sign {
                             coord.peers.remove(&call_sign);
                             coord.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
                         }
                         coord.register(addr, call_sign);
                         coord.archive_write(&format!("{},onn,{}\n", now, call_sign)).await;
-                        coord.unicast_dscr(sender, &message::Message::CallSignOk(call_sign));
                         coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
                         if never_registered {
                             for msg in &coord.msgs {
-                                coord.unicast_dscr(sender, &msg);
+                                Coordinator::unicast_dscr(sender, &msg);
                             }
                         }
                     }
@@ -282,7 +305,7 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 }
                 coord.archive_write(&format!("{},sdn\n", now)).await;
                 coord.shutting_down = true;
-                coord.conncast_ws(Coordinator::make_shutdown_close_wsmessage());
+                coord.conncast_ws(Coordinator::make_close_1001_stopping_wsmessage());
             },
         }
     }
@@ -356,7 +379,13 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
                                 if let Ok(dscr_message) = dscr_message {
                                     match dscr_message {
                                         message::Message::SetCallSign { call_sign, reconnect } => {
-                                            coordinator_tobox.send(CoordinatorCommand::SetCallSign { addr, call_sign, reconnect }).expect("Error issuing command to coordinator");
+                                            let reconnect_bool = reconnect.is_some_and(|x| x == 0);
+                                            let denied = (!config.support_negative_call_signs && call_sign < 0) ||
+                                                (!config.support_s_reconnect && reconnect.is_some()) ||
+                                                (config.support_s_reconnect && reconnect.is_some() && !reconnect_bool);
+                                            if !denied {
+                                                coordinator_tobox.send(CoordinatorCommand::SetCallSign { addr, call_sign, reconnect: reconnect_bool }).expect("Error issuing command to coordinator");
+                                            }
                                         },
                                         message::Message::BroadcastMessage(items) => {
                                             if items.len() <= config.max_message_symbols {
@@ -422,16 +451,6 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
 }
 
 #[derive(Debug, Clone, ValueEnum)]
-enum ParserPersonality {
-    /// Accept more out-of-spec message format deviations, within reason
-    Permissive,
-    /// Reject most out-of-spec message format deviations, within reason
-    Pedantic,
-    /// Match Dixonary's server's message parser behaviour
-    DixonaryLike
-}
-
-#[derive(Debug, Clone, ValueEnum)]
 enum LogVerbosity {
     Off,
     Error,
@@ -444,10 +463,6 @@ enum LogVerbosity {
 #[derive(Debug, Parser)]
 #[command(version, about, long_about = None)]
 struct Args {
-    /// Controls the strictness of the server's message parser
-    #[arg(short, long, value_enum, default_value_t = ParserPersonality::DixonaryLike)]
-    personality: ParserPersonality,
-
     /// Logging verbosity
     #[arg(short, long, value_enum, default_value_t = LogVerbosity::Info)]
     verbosity: LogVerbosity,
@@ -465,16 +480,9 @@ struct Args {
 async fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
 
-    // Configure the message parser quirks based on the given personality argument
-    let parse_quirks = match args.personality {
-        ParserPersonality::Permissive => message::MessageParseQuirks::PERMISSIVE,
-        ParserPersonality::Pedantic => message::MessageParseQuirks::PEDANTIC,
-        ParserPersonality::DixonaryLike =>  message::MessageParseQuirks::DIXONARY_LIKE,
-    };
-
     // Configure the server
     let config = Box::new(GlobalConfig {
-        parse_quirks,
+        parse_quirks: message::MessageParseQuirks::DIXONARY_LIKE,
         max_message_history: 10,
         max_message_symbols: 2000,
         bot_message_seq: 0,
@@ -484,6 +492,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         max_close_timeout_sec: 5,
         max_shutdown_timeout_sec: 10,
         archive_path: args.archive_path,
+        support_s_reconnect: true,
+        support_negative_call_signs: false,
     });
 
     // Leak and downgrade the Box into a static immutable reference so it can be shared

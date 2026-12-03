@@ -10,7 +10,7 @@ pub type IntT = i64;
 pub enum Message {
     // Client -> Server
     // S
-    SetCallSign { call_sign: IntT, reconnect: bool },
+    SetCallSign { call_sign: IntT, reconnect: Option<IntT> },
     // M
     BroadcastMessage(Vec<IntT>),
 
@@ -42,10 +42,6 @@ pub struct MessageParseQuirks {
     pub accept_extra_elements: bool,
     // Accept and strip trailing whitespaces from an otherwise valid message
     pub accept_trailing_whitespace: bool,
-    // Accept a nonzero reconnect argument given to S, interpreted as "not a reconnect"
-    pub accept_s_nonzero_reconnect_arg: bool,
-    // Accept a negative callsign given to S
-    pub accept_s_negative_call_sign: bool,
     // Accept the string "M", interpreted as an empty message
     pub accept_m_empty_no_comma: bool,
     // Accept the string "M,", interpreted as an empty message
@@ -56,8 +52,6 @@ impl MessageParseQuirks {
     pub const PERMISSIVE: Self = Self {
         accept_extra_elements: true,
         accept_trailing_whitespace: true,
-        accept_s_nonzero_reconnect_arg: true,
-        accept_s_negative_call_sign: true,
         accept_m_empty_no_comma: true,
         accept_m_empty_trailing_comma: true,
     };
@@ -65,8 +59,6 @@ impl MessageParseQuirks {
     pub const PEDANTIC: Self = Self {
         accept_extra_elements: false,
         accept_trailing_whitespace: false,
-        accept_s_nonzero_reconnect_arg: false,
-        accept_s_negative_call_sign: false,
         accept_m_empty_no_comma: false,
         accept_m_empty_trailing_comma: false,
     };
@@ -74,8 +66,6 @@ impl MessageParseQuirks {
     pub const DIXONARY_LIKE: Self = Self {
         accept_extra_elements: false,
         accept_trailing_whitespace: true,
-        accept_s_nonzero_reconnect_arg: false,
-        accept_s_negative_call_sign: false,
         accept_m_empty_no_comma: false,
         accept_m_empty_trailing_comma: true,
     };
@@ -118,20 +108,13 @@ impl Message {
                     .parse::<IntT>()
                     .map_err(|_| MessageParseErrorKind::UnexpectedSymbolValue)?;
 
-                // pedantic: Reject negative callsigns
-                if !q.accept_s_negative_call_sign && call_sign < 0 {
-                    return Err(MessageParseErrorKind::UnexpectedSymbolValue);
-                }
-
-                // Reconnect hint is optional but if it is present, it must be 0
+                // Reconnect hint is optional
                 let reconnect = match it.next() {
                     Some(hint) => match hint.parse::<IntT>() {
-                        Ok(0) => true,
-                        // pedantic: Reject nonzero reconnect argument
-                        _ if q.accept_s_nonzero_reconnect_arg => false,
-                        _ => return Err(MessageParseErrorKind::UnexpectedSymbolValue),
+                        Ok(val) => Some(val),
+                        Err(_) => return Err(MessageParseErrorKind::UnexpectedSymbolValue),
                     },
-                    None => false
+                    None => None
                 };
 
                 // pedantic: Reject if some tokens are unconsumed
@@ -269,8 +252,8 @@ impl fmt::Display for Message {
         match self {
             Self::SetCallSign { call_sign, reconnect } => {
                 write!(f, "S,{}", call_sign)?;
-                if *reconnect {
-                    write!(f, ",{}", 0)?;
+                if let Some(reconnect) = reconnect {
+                    write!(f, ",{}", reconnect)?;
                 }
             },
             Self::BroadcastMessage(message) => {
