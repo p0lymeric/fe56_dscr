@@ -1,7 +1,8 @@
 #include "mainwindow.h"
-#include "database/dictionary.h"
 #include "ui_mainwindow.h"
+#include "database/dictionary.h"
 #include "protocol/dscrtypes.h"
+#include "protocol/dscrgoodies.h"
 
 #include <variant>
 #include <QAbstractTextDocumentLayout>
@@ -45,6 +46,9 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     QObject::connect(&this->core->transmissionProcessor, &TransmissionProcessor::callSignsChanged, this, &MainWindow::onDscrClientCallSignsChanged);
 
     QObject::connect(&this->chatModelUnenc, &ChatModel::appendChatMessage, this, [this](const DscrTransmissionDbLinked &trns) {
+        // TODO need to implement per-channel muting
+        // this->myMusicPlayer.load(DscrCallsign::calcCanonicalLeitmotif(trns.msg.from));
+        // this->myMusicPlayer.play();
         this->pushToChatBrowser(trns, this->ui->chatBrowser);
     });
     QObject::connect(&this->chatModelAll, &ChatModel::appendChatMessage, this, [this](const DscrTransmissionDbLinked &trns) {
@@ -511,6 +515,7 @@ void MainWindow::pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBr
 
     QTextCharFormat callsignFormat;
     QBrush brush2(QColor(196, 147, 0), Qt::SolidPattern);
+    // QBrush brush2(DscrCallsign::calcCanonicalColour(trns.msg.from), Qt::SolidPattern);
     callsignFormat.setForeground(brush2);
     callsignFormat.setFontWeight(QFont::Bold);
     // QBrush brush3(QColor(202, 69, 209), Qt::SolidPattern);

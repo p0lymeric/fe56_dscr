@@ -19,6 +19,7 @@ qt_add_executable(c13
     network/dscrclient.h network/dscrclient.cpp
 
     protocol/dscrtypes.h protocol/dscrtypes.cpp
+    protocol/dscrgoodies.h protocol/dscrgoodies.cpp
 
     database/database.h database/database.cpp
     database/dictionary.h database/dictionary.cpp

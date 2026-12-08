@@ -289,6 +289,8 @@ void DscrClient::attemptRegister() {
     } else {
         this->sendWsTextMessage(QString("S,%1").arg(this->desiredCallSign));
     }
+    // The protocol doesn't admit a case where a registration message is unreciprocated
+    // We don't need a timer here, except perhaps to discriminate between a DSCR server and a non-DSCR server
     this->clientState = DscrClient::ClientState::Registering;
     this->timer.setInterval(MESSAGE_ACK_TIMEOUT_MS);
     this->timer.start();

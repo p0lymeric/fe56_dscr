@@ -44,6 +44,7 @@ private:
     QLabel instantMouseoverToolTip;
     GlOrPViewer instantGlorp;
     MaMusicPlayer myMusicPlayer{32};
+    MaMusicPlayer leitmotifPlayer{32};
     // TODO temp for reacting to dictionary updates
     ChatModel chatModelUnenc;
     ChatModel chatModelAll;

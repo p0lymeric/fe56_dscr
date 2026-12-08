@@ -736,13 +736,12 @@ static bool consumeShape(QSpan<const qint64> symbols, qsizetype &cur, DscrSpecia
 
 std::optional<DscrSpecialPlot> DscrSpecialPlot::fromSymbols(QSpan<const qint64> symbols, bool endMustTerminate, qsizetype *endWritebackNullable) {
     // Highly tolerant grammar to match some other client behaviours
-    // PLOT := Plot Begin End
-    //       | Plot Begin SHAPE (Sep? SHAPE)* Sep? End
+    // PLOT := Plot Begin (SHAPE Sep?)* (End | EOM)
     // SHAPE := ORB | SEG | RECTPRISM | CUBE
-    // ORB := Orb SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep Nonnegative?
-    // SEG := Orb SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep Nonnegative?
-    // RECTPRISM := Orb SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep UNUMBER? Sep UNUMBER? Sep Nonnegative?
-    // CUBE := Orb SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep Nonnegative?
+    // ORB := OrbSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep Nonnegative?
+    // SEG := SegSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep Nonnegative?
+    // RECTPRISM := RectPrismSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep UNUMBER? Sep UNUMBER? Sep Nonnegative?
+    // CUBE := CubeSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep Nonnegative?
     // UNUMBER := Nonnegative Radix?
     //          | Radix FRACTION
     //          | Nonnegative Radix FRACTION
@@ -755,7 +754,7 @@ std::optional<DscrSpecialPlot> DscrSpecialPlot::fromSymbols(QSpan<const qint64> 
     // Radix := "-10"
     // Begin := "-14"
     // End := "-15"
-    // Orb := "-52"
+    // OrbSym := "-52"
     // Plot := "-53"
     // SegSym = -326,
     // RectPrismSym = -157442,
@@ -797,6 +796,7 @@ std::optional<DscrSpecialPlot> DscrSpecialPlot::fromSymbols(QSpan<const qint64> 
             }
         }
     }
+    // TODO a plot that ends where an End is normally expected is valid according to the game
     bool endCondition = endMustTerminate ? cur != symbols.size() - 1 : cur >= symbols.size();
     if(endCondition || symbols[cur] != DscrSpecialPlot::Symbol::End) {
         return std::nullopt;
