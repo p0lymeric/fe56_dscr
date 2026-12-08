@@ -17,7 +17,7 @@ public:
     QVariant get(const QString &key, const QVariant &default_);
     bool upsert(const QString &key, const QVariant &val);
 
-    std::optional<bool> testAndSetMetaFlag(const QString &key);
+    std::optional<bool> testAndUpdateMetaFlag(const QString &key, qint64 revision);
 
 signals:
 
@@ -27,5 +27,5 @@ private:
     QSqlQuery prepGetSetting;
     QSqlQuery prepUpsertSetting;
 
-    QSqlQuery prepTestAndSetMetaFlag;
+    QSqlQuery prepTestAndUpdateMetaFlag;
 };

@@ -306,6 +306,16 @@ void GlOrPViewer::paintGL() {
         cameraZDistance - this->m_boundingSphereRadius,
         cameraZDistance + this->m_boundingSphereRadius
     );
+    // float cameraTop = cameraZDistance * std::tan(cameraVerticalAngleHalf);
+    // float cameraRight = cameraTop * this->m_currentDrawboxAspectRatio;
+    // projection.ortho(
+    //     -cameraRight,
+    //     cameraRight,
+    //     -cameraTop,
+    //     cameraTop,
+    //     cameraZDistance - this->m_boundingSphereRadius,
+    //     cameraZDistance + this->m_boundingSphereRadius
+    // );
 
     QVector3D cameraPos(0.0f, 0.0f, cameraZDistance);
     QVector3D targetPos(0.0f, 0.0f, 0.0f);

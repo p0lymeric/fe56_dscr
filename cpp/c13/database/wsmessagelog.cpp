@@ -1,7 +1,8 @@
 #include "database/wsmessagelog.h"
 #include "protocol/dscrtypes.h"
 
-#include <limits>
+// #include <limits>
+// #include <QDebug>
 
 WsMessageLog::WsMessageLog(QObject *parent) : QObject{parent} {
 }
@@ -42,8 +43,10 @@ bool WsMessageLog::init(Database *db, Settings *settings) {
     }
 
     // if(!this->db->scopedTransaction([&](Database &db) -> bool {
-    //     if(auto flag = settings->testAndSetMetaFlag("wsMessageLog.applyRowCompression"); flag.has_value()) {
+    //     const qint64 META_FLAG_REVISION = 1;
+    //     if(auto flag = settings->testAndUpdateMetaFlag("wsMessageLog.applyRowCompression", META_FLAG_REVISION); flag.has_value()) {
     //         if(!*flag) {
+    //             qInfo() << "Executing wsMessageLog.applyRowCompression task";
     //             auto select = db.prepareStatement("SELECT id, msg FROM log_wsmessages WHERE id>:id AND kind=0 ORDER BY id LIMIT 1");
     //             auto update = db.prepareStatement("UPDATE log_wsmessages SET msg=:msg, kind=1 WHERE id=:id");
     //             if(!select.has_value() || !update.has_value()) {

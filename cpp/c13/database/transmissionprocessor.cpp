@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <QDebug>
 #include <QSqlError>
 
 TransmissionProcessor::TransmissionProcessor(QObject *parent) : QObject{parent} {
@@ -29,8 +30,10 @@ bool TransmissionProcessor::init(Database *db, Settings *settings) {
     }
 
     if(!this->db->scopedTransaction([&](Database &db) -> bool {
-        if(auto flag = settings->testAndSetMetaFlag("transmissionProcessor.regenerateMemoTransmissions"); flag.has_value()) {
+        const qint64 META_FLAG_REVISION = 2;
+        if(auto flag = settings->testAndUpdateMetaFlag("transmissionProcessor.regenerateMemoTransmissions", META_FLAG_REVISION); flag.has_value()) {
             if(!*flag) {
+                qInfo() << "Executing transmissionProcessor.regenerateMemoTransmissions task";
                 auto truncate = db.prepareStatement(R"(
                     DELETE FROM memo_transmissions
                 )"); // scary!

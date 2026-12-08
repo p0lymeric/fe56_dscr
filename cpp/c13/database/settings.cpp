@@ -26,13 +26,14 @@ bool Settings::init(Database *db) {
     }
 
     if(auto stmt = this->db->prepareStatement(R"(
-        INSERT INTO meta_completion_flags(key)
-        VALUES(:key)
-        ON CONFLICT(key)
-        DO NOTHING
+        INSERT INTO meta_completion_flags(key, revision)
+        VALUES(:key, :revision)
+        ON CONFLICT(key) DO UPDATE
+            SET revision=:revision
+            WHERE revision != :revision
         RETURNING key
     )"); stmt.has_value()) {
-        this->prepTestAndSetMetaFlag = std::move(*stmt);
+        this->prepTestAndUpdateMetaFlag = std::move(*stmt);
     } else {
         return false;
     }
@@ -71,16 +72,18 @@ bool Settings::upsert(const QString &key, const QVariant &val) {
     return true;
 }
 
-std::optional<bool> Settings::testAndSetMetaFlag(const QString &key) {
-    this->prepTestAndSetMetaFlag.bindValue(":key", key);
-    if(!this->prepTestAndSetMetaFlag.exec()) {
-        this->prepTestAndSetMetaFlag.finish();
+std::optional<bool> Settings::testAndUpdateMetaFlag(const QString &key, qint64 revision) {
+    // NB start revisions at 1 to align general sqlite indexing convention
+    this->prepTestAndUpdateMetaFlag.bindValue(":key", key);
+    this->prepTestAndUpdateMetaFlag.bindValue(":revision", revision);
+    if(!this->prepTestAndUpdateMetaFlag.exec()) {
+        this->prepTestAndUpdateMetaFlag.finish();
         return std::nullopt;
     }
-    if(!this->prepTestAndSetMetaFlag.next()) {
-        this->prepTestAndSetMetaFlag.finish();
+    if(!this->prepTestAndUpdateMetaFlag.next()) {
+        this->prepTestAndUpdateMetaFlag.finish();
         return true;
     }
-    this->prepTestAndSetMetaFlag.finish();
+    this->prepTestAndUpdateMetaFlag.finish();
     return false;
 }
