@@ -47,9 +47,9 @@ signals:
     void callSignsChanged(const QDateTime &time, const QVector<qint64> &callSigns);
 
 private:
-    static const int MAX_ITEMS_IN_RX_DEDUPE_BUFFER = 128;
-    static const int MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED = 16;
-    static const int MAX_M_MSG_IN_TX_UNMATCHED_BUFFER = 16;
+    static constexpr int MAX_ITEMS_IN_RX_DEDUPE_BUFFER = 128;
+    static constexpr int MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED = 16;
+    static constexpr int MAX_M_MSG_IN_TX_UNMATCHED_BUFFER = 16;
 
     bool processMessage(
         std::optional<qint64> &desiredCallsign,

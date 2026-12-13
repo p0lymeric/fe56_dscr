@@ -65,7 +65,7 @@ endif()
 
 if(WIN32)
     # cargo rustc -p fe56_capi --release -- --print native-static-libs
-    target_link_libraries(c13 PRIVATE kernel32 ntdll userenv ws2_32 dbghelp)
+    target_link_libraries(c13 PRIVATE kernel32 ntdll userenv ws2_32 dbghelp synchronization)
 endif()
 target_include_directories(c13 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../rust/crates/fe56_capi/include)
 

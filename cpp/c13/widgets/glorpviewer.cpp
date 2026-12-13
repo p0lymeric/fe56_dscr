@@ -159,12 +159,28 @@ bool GlOrPViewer::load53(const DscrSpecialPlot &plot) {
         oai.rgba[2] = colour[2];
         oai.rgba[3] = 255;
 
-        float modelOuterExtremity = QVector3D(box.x + box.xn / 2.0f, box.y + box.yn / 2.0f, box.z + box.zn / 2.0f).length();
+        // |-53|-14|-157442|-1|1|-3|-1|1|-3|-1|1|-3|1|-3|0|-10|5|-3|0|-10|5|-3|1|-15|-53|-14|-157442|1|-3|-1|1|-3|-1|1|-3|1|-3|0|-10|5|-3|0|-10|5|-3|1|-15
+        float modelOuterExtremity = QVector3D(
+            std::max(std::abs(box.x + box.xn / 2.0f), std::abs(box.x - box.xn / 2.0f)),
+            std::max(std::abs(box.y + box.yn / 2.0f), std::abs(box.y - box.yn / 2.0f)),
+            std::max(std::abs(box.z + box.zn / 2.0f), std::abs(box.z - box.zn / 2.0f))
+        ).length();
         if(modelOuterExtremity > this->m_boundingSphereRadius) {
             this->m_boundingSphereRadius = modelOuterExtremity;
         }
 
         this->m_cubes.drawInstances.append(oai);
+    }
+    for(auto &seg: plot.segs) {
+        // line width should scale with camera distance
+        // finish computing bounding sphere before drawing lines
+        QVector3D p0(seg.x0, seg.y0, seg.z0);
+        QVector3D p1(seg.x1, seg.y1, seg.z1);
+
+        float modelOuterExtremity = std::max(p0.length(), p1.length());
+        if(modelOuterExtremity > this->m_boundingSphereRadius) {
+            this->m_boundingSphereRadius = modelOuterExtremity;
+        }
     }
     for(auto &seg: plot.segs) {
         // hacky line by stretching a box
@@ -177,18 +193,14 @@ bool GlOrPViewer::load53(const DscrSpecialPlot &plot) {
 
         model.translate((p0 + p1) / 2);
         model.rotate(QQuaternion::rotationTo(QVector3D(1.0f, 0.0f, 0.0f), v));
-        model.scale(v.length() / 2.0f, 0.02f, 0.02f);
+        float yzScale = 0.005f * this->m_boundingSphereRadius;
+        model.scale(v.length() / 2.0f, yzScale, yzScale);
         std::copy_n(model.constData(), 16, oai.m);
         auto colour = getIndexedColour(seg.colourIdx);
         oai.rgba[0] = colour[0];
         oai.rgba[1] = colour[1];
         oai.rgba[2] = colour[2];
         oai.rgba[3] = 255;
-
-        float modelOuterExtremity = std::max(p0.length(), p1.length());
-        if(modelOuterExtremity > this->m_boundingSphereRadius) {
-            this->m_boundingSphereRadius = modelOuterExtremity;
-        }
 
         this->m_cubes.drawInstances.append(oai);
     }

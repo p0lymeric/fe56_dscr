@@ -20,6 +20,7 @@
 enum UserTextFormatProperty {
     TimeQDateTime = QTextFormat::Property::UserProperty,
     SignalIdqint64,
+    Callsign,
     OrbPlot,
     Music,
 };
@@ -47,8 +48,8 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
 
     QObject::connect(&this->chatModelUnenc, &ChatModel::appendChatMessage, this, [this](const DscrTransmissionDbLinked &trns) {
         // TODO need to implement per-channel muting
-        // this->myMusicPlayer.load(DscrCallsign::calcCanonicalLeitmotif(trns.msg.from));
-        // this->myMusicPlayer.play();
+        // this->leitmotifPlayer.load(DscrCallsign::calcCanonicalLeitmotif(trns.msg.from));
+        // this->leitmotifPlayer.play();
         this->pushToChatBrowser(trns, this->ui->chatBrowser);
     });
     QObject::connect(&this->chatModelAll, &ChatModel::appendChatMessage, this, [this](const DscrTransmissionDbLinked &trns) {
@@ -180,12 +181,19 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                 // qDebug() << cur.charFormat();
                 QTextCharFormat format = cur.charFormat();
                 QVariant timeProp = format.property(UserTextFormatProperty::TimeQDateTime);
+                QVariant callsignProp = format.property(UserTextFormatProperty::Callsign);
                 QVariant idProp = format.property(UserTextFormatProperty::SignalIdqint64);
                 QVariant plotProp = format.property(UserTextFormatProperty::OrbPlot);
                 QVariant musicProp = format.property(UserTextFormatProperty::Music);
                 if(timeProp.isValid()) {
                     // qDebug() << timeProp.toDateTime();
                     this->instantMouseoverToolTip.setText(timeProp.toDateTime().toString("yyyy-MM-dd HH:mm:ss t"));
+                    this->instantMouseoverToolTip.adjustSize();
+                    this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
+                    this->instantMouseoverToolTip.show();
+                } else if(callsignProp.isValid()) {
+                    QColor colour = DscrCallsign::calcCanonicalColour(callsignProp.toLongLong());
+                    this->instantMouseoverToolTip.setText(QString("<span style='color: %1;'>%2</span>").arg(colour.name()).arg(QString::number(callsignProp.toLongLong(), 8).rightJustified(4, '0')));
                     this->instantMouseoverToolTip.adjustSize();
                     this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
                     this->instantMouseoverToolTip.show();
@@ -518,9 +526,11 @@ void MainWindow::pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBr
     // QBrush brush2(DscrCallsign::calcCanonicalColour(trns.msg.from), Qt::SolidPattern);
     callsignFormat.setForeground(brush2);
     callsignFormat.setFontWeight(QFont::Bold);
-    // QBrush brush3(QColor(202, 69, 209), Qt::SolidPattern);
+    callsignFormat.setProperty(UserTextFormatProperty::Callsign, trns.msg.from);
 
     QTextCharFormat messageFormat;
+    QBrush brush3(QColor(202, 69, 209), Qt::SolidPattern);
+    // QBrush brush3(DscrCallsign::calcCanonicalColour(trns.msg.from), Qt::SolidPattern);
     // messageFormat.setForeground(brush3);
 
     QTextCursor cur(browser->document());

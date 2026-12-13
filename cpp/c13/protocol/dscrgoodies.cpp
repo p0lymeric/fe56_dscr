@@ -16,6 +16,7 @@ QColor DscrCallsign::calcCanonicalColour(qint64 callsign) {
 // Based on 3544's implementation
 // https://github.com/electraminer/relay3544/blob/002a0abd4ca253ad3ad91be2c37be9dc78888c10/src/spoilers/Song.ts#L148
 DscrSpecialMusic DscrCallsign::calcCanonicalLeitmotif(qint64 callsign) {
+    // C4 major scale in equal temperament, floored towards an integer hertz frequency
     static constexpr float NOTES[] = {
         261.0f * DscrSpecialMusic::SECOND_PER_HE6SECOND,
         293.0f * DscrSpecialMusic::SECOND_PER_HE6SECOND,
