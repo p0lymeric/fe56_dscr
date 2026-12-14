@@ -7,9 +7,9 @@
 WsMessageLog::WsMessageLog(QObject *parent) : QObject{parent} {
 }
 
-bool WsMessageLog::init(Database *db, Settings *settings) {
-    this->db = db;
-    this->settings = settings;
+bool WsMessageLog::init(Database *pDb, Settings *pSettings) {
+    this->db = pDb;
+    this->settings = pSettings;
 
     // https://stackoverflow.com/a/79677694
     if(auto stmt = this->db->prepareStatement(R"(
@@ -88,7 +88,7 @@ bool WsMessageLog::init(Database *db, Settings *settings) {
 }
 
 void WsMessageLog::onDscrClientConnected(const QDateTime &time, const QUrl &url) {
-    this->sessionId = std::nullopt;
+    this->currSessionId = std::nullopt;
 
     this->db->scopedTransaction([&](Database &) {
         std::optional<qint64> serverId = this->getOrInsertServer(url);
@@ -101,7 +101,7 @@ void WsMessageLog::onDscrClientConnected(const QDateTime &time, const QUrl &url)
             return false;
         }
 
-        this->sessionId = sessionId;
+        this->currSessionId = sessionId;
         emit this->connected(time, *sessionId);
 
         return true;
@@ -109,30 +109,30 @@ void WsMessageLog::onDscrClientConnected(const QDateTime &time, const QUrl &url)
 }
 
 void WsMessageLog::onDscrClientTextMessageSent(const QDateTime &time, const QString &text) {
-    if(!this->sessionId.has_value()) {
+    if(!this->currSessionId.has_value()) {
         return;
     }
     if(auto msg = DscrMessage::decodeWsMessage(text); msg.has_value()) {
-        // if(auto msgId = this->insertWsMessageAndGetId(this->sessionId.value(), time, 1, 1, msg->encodePacked()); msgId.has_value()) {
-        if(auto msgId = this->insertWsMessageAndGetId(this->sessionId.value(), time, 1, 0, text); msgId.has_value()) {
+        // if(auto msgId = this->insertWsMessageAndGetId(this->currSessionId.value(), time, 1, 1, msg->encodePacked()); msgId.has_value()) {
+        if(auto msgId = this->insertWsMessageAndGetId(this->currSessionId.value(), time, 1, 0, text); msgId.has_value()) {
             emit dscrTransmissionSent(time, *msgId, *msg);
         }
     } else {
-        this->insertWsMessageAndGetId(this->sessionId.value(), time, 1, 0, text);
+        this->insertWsMessageAndGetId(this->currSessionId.value(), time, 1, 0, text);
     }
 }
 
 void WsMessageLog::onDscrClientTextMessageReceived(const QDateTime &time, const QString &text) {
-    if(!this->sessionId.has_value()) {
+    if(!this->currSessionId.has_value()) {
         return;
     }
     if(auto msg = DscrMessage::decodeWsMessage(text); msg.has_value()) {
-        // if(auto msgId = this->insertWsMessageAndGetId(this->sessionId.value(), time, 0, 1, msg->encodePacked()); msgId.has_value()) {
-        if(auto msgId = this->insertWsMessageAndGetId(this->sessionId.value(), time, 0, 0, text); msgId.has_value()) {
+        // if(auto msgId = this->insertWsMessageAndGetId(this->currSessionId.value(), time, 0, 1, msg->encodePacked()); msgId.has_value()) {
+        if(auto msgId = this->insertWsMessageAndGetId(this->currSessionId.value(), time, 0, 0, text); msgId.has_value()) {
             emit dscrTransmissionReceived(time, *msgId, *msg);
         }
     } else {
-        this->insertWsMessageAndGetId(this->sessionId.value(), time, 0, 0, text);
+        this->insertWsMessageAndGetId(this->currSessionId.value(), time, 0, 0, text);
     }
 }
 

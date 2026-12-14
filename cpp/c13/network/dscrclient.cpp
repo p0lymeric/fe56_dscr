@@ -47,12 +47,12 @@ DscrClient::DscrClient(QObject *parent) :
     this->timer.setSingleShot(true);
 }
 
-void DscrClient::open(const QUrl &url, bool enableClientPingWatchdog) {
-    qDebug() << "DscrClient::open" << url;
+void DscrClient::open(const QUrl &rUrl, bool enableClientPingWatchdog) {
+    qDebug() << "DscrClient::open" << rUrl;
     if(this->clientState == DscrClient::ClientState::Disconnected) {
         this->connectionEnabled = true;
         this->clientPingWatchdogEnabled = enableClientPingWatchdog;
-        this->url = url;
+        this->url = rUrl;
         this->numConnectFailures = 0;
         this->attemptConnect();
     }

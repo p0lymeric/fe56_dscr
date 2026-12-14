@@ -581,7 +581,7 @@ void MainWindow::pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBr
         messageFormat.clearProperty(UserTextFormatProperty::SignalIdqint64);
         prev_end = span.end;
     }
-    if(prev_end < desymUtf8.size()) {
+    if(prev_end < static_cast<uintptr_t>(desymUtf8.size())) {
         cur.insertText(QString::fromUtf8(desymUtf8.sliced(prev_end, desymUtf8.size() - prev_end)), messageFormat);
     }
     fe56_rdesymbolized_free(desym);
@@ -593,6 +593,7 @@ void MainWindow::pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBr
 }
 
 void MainWindow::onDscrClientCallSignsChanged(const QDateTime &time, const QVector<qint64> &callSigns) {
+    Q_UNUSED(time)
     QStringList users;
     for(qint64 callSign : callSigns) {
         users << QString::number(callSign, 8).rightJustified(4, '0');

@@ -25,7 +25,7 @@ public:
 
     explicit DscrClient(QObject *parent = nullptr);
 
-    void open(const QUrl &url, bool enableClientPingWatchdog);
+    void open(const QUrl &rUrl, bool enableClientPingWatchdog);
     void close();
 
     void register_(qint64 callSign, bool tryFastReregister);

@@ -11,7 +11,7 @@ class Settings : public QObject {
 public:
     explicit Settings(QObject *parent = nullptr);
 
-    bool init(Database *db);
+    bool init(Database *pDb);
 
     QVariant get(const QString &key);
     QVariant get(const QString &key, const QVariant &default_);

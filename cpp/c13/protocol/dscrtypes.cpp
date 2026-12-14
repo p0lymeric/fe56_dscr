@@ -109,7 +109,7 @@ std::optional<DscrMessage> DscrMessage::decodePacked(const QByteArray &pack) {
         runShift += 7;
         if((byte & 0x80) == 0) {
             // non-continuation
-            qint64 unzigzag = static_cast<qint64>((zigzag >> 1) ^ -(zigzag & 1));
+            qint64 unzigzag = static_cast<qint64>(zigzag >> 1) ^ -static_cast<qint64>(zigzag & 1);
             integers.append(unzigzag);
             zigzag = 0;
             runShift = 0;
@@ -725,7 +725,7 @@ static bool consumeShape(QSpan<const qint64> symbols, qsizetype &cur, DscrSpecia
         dsp.boxes.append(*box);
         cur = cur2;
         return true;
-    } else if(auto box = consumeCube(symbols, cur2); box.has_value()) {
+    } else if(box = consumeCube(symbols, cur2); box.has_value()) {
         dsp.boxes.append(*box);
         cur = cur2;
         return true;

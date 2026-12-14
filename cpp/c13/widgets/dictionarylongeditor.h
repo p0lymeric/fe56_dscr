@@ -16,7 +16,7 @@ public:
     explicit DictionaryLongEditor(QWidget *parent = nullptr);
     ~DictionaryLongEditor();
 
-    void load(const Definition &def);
+    void load(const Definition &rDef);
     void revert();
     void clear();
 

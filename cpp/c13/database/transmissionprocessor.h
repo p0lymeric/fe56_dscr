@@ -31,7 +31,7 @@ class TransmissionProcessor : public QObject {
 public:
     explicit TransmissionProcessor(QObject *parent = nullptr);
 
-    bool init(Database *db, Settings *settings);
+    bool init(Database *pDb, Settings *pSettings);
 
     QVector<DscrTransmissionDbLinked> getDbTransmissions(EncKeySelect encKeySelect, int limit, qint64 wsMessageIdBefore = std::numeric_limits<qint64>::max());
 

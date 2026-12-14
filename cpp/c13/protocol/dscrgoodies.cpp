@@ -27,7 +27,7 @@ DscrSpecialMusic DscrCallsign::calcCanonicalLeitmotif(qint64 callsign) {
         493.0f * DscrSpecialMusic::SECOND_PER_HE6SECOND,
         523.0f * DscrSpecialMusic::SECOND_PER_HE6SECOND
     };
-    static constexpr float NOTE_DURATION = 0.1 / DscrSpecialMusic::SECOND_PER_HE6SECOND;
+    static constexpr float NOTE_DURATION = 0.1f / DscrSpecialMusic::SECOND_PER_HE6SECOND;
     // Most significant digit to least significant digit traversal of the absolute value of the callsign, left-padding zeroes
     static constexpr qsizetype NOTE_MINIMUM = 4;
     static constexpr qsizetype NOTE_MAXIMUM = 4;

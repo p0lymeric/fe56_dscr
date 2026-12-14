@@ -9,9 +9,9 @@ Dictionary::~Dictionary() {
     fe56_dictionary_free(this->fe56Dictionary);
 }
 
-bool Dictionary::init(Database *db, Settings *settings) {
-    this->db = db;
-    this->settings = settings;
+bool Dictionary::init(Database *pDb, Settings *pSettings) {
+    this->db = pDb;
+    this->settings = pSettings;
 
     if(auto stmt = this->db->prepareStatement(R"(
         INSERT INTO user_dictionary(signal, archived, descr, fmt_before, fmt_after, fmt_break_on_double)
@@ -102,8 +102,8 @@ bool Dictionary::init(Database *db, Settings *settings) {
 
     // Read global formatting rules from settings
     fe56_dictionary_set_global_format(this->fe56Dictionary, Fe56Formatting {
-        static_cast<Fe56SpacingKind>(settings->get("dictionary.beforeUserDefaultMode", Fe56SpacingKind::Space).toInt()),
-        static_cast<Fe56SpacingKind>(settings->get("dictionary.afterUserDefaultMode", Fe56SpacingKind::Newline).toInt()),
+        static_cast<Fe56SpacingKind>(pSettings->get("dictionary.beforeUserDefaultMode", Fe56SpacingKind::Space).toInt()),
+        static_cast<Fe56SpacingKind>(pSettings->get("dictionary.afterUserDefaultMode", Fe56SpacingKind::Newline).toInt()),
         false,
     });
 

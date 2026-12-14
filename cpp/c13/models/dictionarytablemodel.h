@@ -10,7 +10,7 @@ class DictionaryTableModel : public QAbstractTableModel {
 public:
     explicit DictionaryTableModel(QObject *parent = nullptr);
 
-    void init(Dictionary *dictionary);
+    void init(Dictionary *pDictionary);
 
     int rowCount(const QModelIndex &parent) const override;
     int columnCount(const QModelIndex &parent) const override;

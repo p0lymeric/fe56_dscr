@@ -35,7 +35,7 @@ public:
     explicit Dictionary(QObject *parent = nullptr);
     ~Dictionary() override;
 
-    bool init(Database *db, Settings *settings);
+    bool init(Database *pDb, Settings *pSettings);
 
     qsizetype getNumDefinitionsNonArchived() const;
     const Definition &getDefinitionFlat(qsizetype flatIdx) const;

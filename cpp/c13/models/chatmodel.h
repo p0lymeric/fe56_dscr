@@ -14,7 +14,7 @@ public:
     explicit ChatModel(QObject *parent = nullptr);
     ~ChatModel();
 
-    void init(TransmissionProcessor *tp, Dictionary *dictionary, EncKeySelect encKeySelect);
+    void init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect);
 
     QSpan<const DscrTransmissionDbLinked> getChatMessages() const;
 

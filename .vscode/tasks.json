@@ -7,12 +7,13 @@
             "label": "Build C13 (Debug)",
             "type": "shell",
             "windows": {
-                "command": "${workspaceFolder}\\build_windows_x64_debug_md.bat"
+                "command": "${workspaceFolder}\\build_windows_x64_debug_md.bat",
+                "problemMatcher": ["$rustc", "$msCompile"]
             },
             "osx": {
-                "command": "${workspaceFolder}/build_macos_native_debug_dyn.sh"
+                "command": "${workspaceFolder}/build_macos_native_debug_dyn.sh",
+                "problemMatcher": ["$rustc", "$gcc"]
             },
-            "problemMatcher": [],
             "group": {
                 "kind": "build",
                 "isDefault": true

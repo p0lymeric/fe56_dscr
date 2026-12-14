@@ -10,8 +10,8 @@ DictionaryLongEditor::DictionaryLongEditor(QWidget *parent)
     QObject::connect(this->ui->revertButton, &QAbstractButton::clicked, this, &DictionaryLongEditor::onRevertButtonClicked);
 }
 
-void DictionaryLongEditor::load(const Definition &def) {
-    this->def = def;
+void DictionaryLongEditor::load(const Definition &rDef) {
+    this->def = rDef;
     this->revert();
 }
 

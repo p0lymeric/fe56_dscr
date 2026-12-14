@@ -3,8 +3,8 @@
 Settings::Settings(QObject *parent) : QObject{parent} {
 }
 
-bool Settings::init(Database *db) {
-    this->db = db;
+bool Settings::init(Database *pDb) {
+    this->db = pDb;
 
     if(auto stmt = this->db->prepareStatement(R"(
         SELECT val

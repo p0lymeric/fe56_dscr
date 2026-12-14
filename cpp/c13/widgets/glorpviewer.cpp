@@ -287,8 +287,25 @@ void GlOrPViewer::initializeGL() {
         icoSphFile.close();
     }
 
-    initializeMeshInstanceCollection(this->m_spheres, m_program, vertices.data(), vertices.size() * sizeof(GLfloat), indices.data(), indices.size() * sizeof(GLuint), indices.size());
-    initializeMeshInstanceCollection(this->m_cubes, m_program, UNIT_CUBE_GL_VERTICES, sizeof(UNIT_CUBE_GL_VERTICES), UNIT_CUBE_GL_INDICES, sizeof(UNIT_CUBE_GL_INDICES), sizeof(UNIT_CUBE_GL_INDICES) / sizeof(GLuint));
+    initializeMeshInstanceCollection(
+        this->m_spheres,
+        m_program,
+        vertices.data(),
+        // static_cast is safe as the loaded mesh is a trusted input
+        static_cast<int>(vertices.size() * sizeof(GLfloat)),
+        indices.data(),
+        static_cast<int>(indices.size() * sizeof(GLuint)),
+        indices.size()
+    );
+    initializeMeshInstanceCollection(
+        this->m_cubes,
+        m_program,
+        UNIT_CUBE_GL_VERTICES,
+        sizeof(UNIT_CUBE_GL_VERTICES),
+        UNIT_CUBE_GL_INDICES,
+        sizeof(UNIT_CUBE_GL_INDICES),
+        sizeof(UNIT_CUBE_GL_INDICES) / sizeof(GLuint)
+    );
 
     connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &GlOrPViewer::cleanup);
 
@@ -307,7 +324,7 @@ void GlOrPViewer::paintGL() {
 
     // TODO should probably compute an offset bounding sphere and translate camera instead of fixing the
     // centre of the sphere at (0, 0, 0) for views that don't support zoom/rotation control (e.g. instantGlorp)
-    float cameraVerticalAngle = M_PI / 4.0f; // 45 deg
+    float cameraVerticalAngle = float(M_PI) / 4.0f; // 45 deg
     float cameraVerticalAngleHalf = cameraVerticalAngle / 2.0f;
     float cameraHorizAngleHalf = std::atan(std::tan(cameraVerticalAngleHalf) * this->m_currentDrawboxAspectRatio);
     float cameraZDistance = this->m_boundingSphereRadius / std::sin(std::min(cameraVerticalAngleHalf, cameraHorizAngleHalf));
@@ -342,11 +359,12 @@ void GlOrPViewer::paintGL() {
 
     if(this->m_drawInstancesDirty) {
         this->m_spheres.ivbo.bind();
-        this->m_spheres.ivbo.allocate(this->m_spheres.drawInstances.data(), this->m_spheres.drawInstances.size() * sizeof(DrawInstance));
+        // TODO add a overflow check here
+        this->m_spheres.ivbo.allocate(this->m_spheres.drawInstances.data(), static_cast<int>(this->m_spheres.drawInstances.size() * sizeof(DrawInstance)));
         this->m_spheres.ivbo.release();
         this->m_spheres.numArrayInstances = this->m_spheres.drawInstances.size();
         this->m_cubes.ivbo.bind();
-        this->m_cubes.ivbo.allocate(this->m_cubes.drawInstances.data(), this->m_cubes.drawInstances.size() * sizeof(DrawInstance));
+        this->m_cubes.ivbo.allocate(this->m_cubes.drawInstances.data(), static_cast<int>(this->m_cubes.drawInstances.size() * sizeof(DrawInstance)));
         this->m_cubes.ivbo.release();
         this->m_cubes.numArrayInstances = this->m_cubes.drawInstances.size();
         this->m_drawInstancesDirty = false;

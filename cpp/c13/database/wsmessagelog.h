@@ -15,7 +15,7 @@ class WsMessageLog : public QObject {
 public:
     explicit WsMessageLog(QObject *parent = nullptr);
 
-    bool init(Database *db, Settings *settings);
+    bool init(Database *pDb, Settings *pSettings);
 
 public slots:
     void onDscrClientConnected(const QDateTime &time, const QUrl &url);
@@ -39,5 +39,5 @@ private:
     QSqlQuery prepInsertAndGetSession;
     QSqlQuery prepInsertWsMessageAndGetId;
 
-    std::optional<qint64> sessionId;
+    std::optional<qint64> currSessionId;
 };

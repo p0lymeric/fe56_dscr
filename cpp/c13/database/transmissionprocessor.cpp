@@ -9,9 +9,9 @@
 TransmissionProcessor::TransmissionProcessor(QObject *parent) : QObject{parent} {
 }
 
-bool TransmissionProcessor::init(Database *db, Settings *settings) {
-    this->db = db;
-    this->settings = settings;
+bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
+    this->db = pDb;
+    this->settings = pSettings;
 
     if(auto stmt = this->db->prepareStatement(R"(
         INSERT INTO memo_transmissions(wsmessage_id, callsign, seq, enc_key, origin, duplicate)
@@ -31,7 +31,7 @@ bool TransmissionProcessor::init(Database *db, Settings *settings) {
 
     if(!this->db->scopedTransaction([&](Database &db) -> bool {
         const qint64 META_FLAG_REVISION = 2;
-        if(auto flag = settings->testAndUpdateMetaFlag("transmissionProcessor.regenerateMemoTransmissions", META_FLAG_REVISION); flag.has_value()) {
+        if(auto flag = pSettings->testAndUpdateMetaFlag("transmissionProcessor.regenerateMemoTransmissions", META_FLAG_REVISION); flag.has_value()) {
             if(!*flag) {
                 qInfo() << "Executing transmissionProcessor.regenerateMemoTransmissions task";
                 auto truncate = db.prepareStatement(R"(
@@ -302,15 +302,15 @@ void TransmissionProcessor::onWsMessageLogDscrTransmissionReceived(const QDateTi
 }
 
 bool TransmissionProcessor::processMessage(
-    std::optional<qint64> &desiredCallsign,
-    std::optional<qint64> &actualCallsign,
+    std::optional<qint64> &locDesiredCallsign,
+    std::optional<qint64> &locActualCallsign,
     qint64 id,
     TransmissionProcessorDirection direction,
     const DscrMessage &msg,
-    QHash<DscrTransmission, qsizetype> &rxDeduplicationHash,
-    QList<DscrTransmission> &rxDeduplicationQueue,
-    bool &rxDeduplicationActive,
-    QList<std::tuple<qint64, DscrTransmission, qsizetype>> &txUnmatchedBuffer,
+    QHash<DscrTransmission, qsizetype> &locRxDeduplicationHash,
+    QList<DscrTransmission> &locRxDeduplicationQueue,
+    bool &locRxDeduplicationActive,
+    QList<std::tuple<qint64, DscrTransmission, qsizetype>> &locTxUnmatchedBuffer,
     bool &isDuplicate,
     std::optional<qint64> &matchedTxId
 ) {
@@ -324,10 +324,10 @@ bool TransmissionProcessor::processMessage(
     if(direction == TransmissionProcessorDirection::Tx) {
         switch(msg.signifier) {
             case 'M': {
-                if(!actualCallsign.has_value()) {
+                if(!locActualCallsign.has_value()) {
                     return true;
                 }
-                callsign = *actualCallsign;
+                callsign = *locActualCallsign;
                 // seq = QVariant();
                 if(msg.integers.size() >= 2) {
                     if(msg.integers[0] == -65535) {
@@ -336,15 +336,15 @@ bool TransmissionProcessor::processMessage(
                 }
                 origin = TransmissionProcessorOrigin::MFromMeUnmatched;
                 duplicate = false;
-                if(txUnmatchedBuffer.size() >= TransmissionProcessor::MAX_M_MSG_IN_TX_UNMATCHED_BUFFER) {
-                    txUnmatchedBuffer.pop_front();
+                if(locTxUnmatchedBuffer.size() >= TransmissionProcessor::MAX_M_MSG_IN_TX_UNMATCHED_BUFFER) {
+                    locTxUnmatchedBuffer.pop_front();
                 }
-                txUnmatchedBuffer.push_back(std::tuple(id, DscrTransmission { callsign, std::nullopt, msg.integers }, TransmissionProcessor::MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED));
+                locTxUnmatchedBuffer.push_back(std::tuple(id, DscrTransmission { callsign, std::nullopt, msg.integers }, TransmissionProcessor::MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED));
                 break;
             }
             case 'S':{
                 if(msg.integers.size() > 0) {
-                    desiredCallsign = msg.integers[0];
+                    locDesiredCallsign = msg.integers[0];
                 }
                 return true;
             }
@@ -370,33 +370,34 @@ bool TransmissionProcessor::processMessage(
                 origin = TransmissionProcessorOrigin::RFromOther;
                 // Check for RX duplicate
                 DscrTransmission rxTransmission = DscrTransmission { callsign, msg.integers[1], msg.integers.mid(2) };
-                if(rxDeduplicationActive && rxDeduplicationHash.contains(rxTransmission)) {
+                if(locRxDeduplicationActive && locRxDeduplicationHash.contains(rxTransmission)) {
                     duplicate = true;
                     isDuplicate = true;
                 } else {
-                    rxDeduplicationActive = false;
-                    if(rxDeduplicationQueue.size() >= TransmissionProcessor::MAX_ITEMS_IN_RX_DEDUPE_BUFFER) {
-                        auto front = rxDeduplicationQueue.takeFirst();
-                        auto frontit = rxDeduplicationHash.find(front);
-                        if(frontit != rxDeduplicationHash.end()) {
+                    locRxDeduplicationActive = false;
+                    if(locRxDeduplicationQueue.size() >= TransmissionProcessor::MAX_ITEMS_IN_RX_DEDUPE_BUFFER) {
+                        auto front = locRxDeduplicationQueue.takeFirst();
+                        auto frontit = locRxDeduplicationHash.find(front);
+                        if(frontit != locRxDeduplicationHash.end()) {
                             if(frontit.value() == 1) {
-                                rxDeduplicationHash.erase(frontit);
+                                locRxDeduplicationHash.erase(frontit);
                             } else {
                                 frontit.value()--;
                             }
                         }
                     }
-                    rxDeduplicationQueue.push_back(rxTransmission);
-                    rxDeduplicationHash[rxTransmission]++;
+                    locRxDeduplicationQueue.push_back(rxTransmission);
+                    locRxDeduplicationHash[rxTransmission]++;
                 }
                 // Check for TX match
                 if(!duplicate) {
-                    DscrTransmission rxTransmission = DscrTransmission { callsign, std::nullopt, msg.integers.mid(2) };
+                    // DscrTransmission rxTransmission = DscrTransmission { callsign, std::nullopt, msg.integers.mid(2) };
+                    rxTransmission.sequenceNum = std::nullopt;
                     // call prepMarkMFromMeMatched, delete
-                    auto match = std::find_if(txUnmatchedBuffer.begin(), txUnmatchedBuffer.end(), [&](const auto &v) {
+                    auto match = std::find_if(locTxUnmatchedBuffer.begin(), locTxUnmatchedBuffer.end(), [&](const auto &v) {
                         return std::get<1>(v) == rxTransmission;
                     });
-                    if(match != txUnmatchedBuffer.end()) {
+                    if(match != locTxUnmatchedBuffer.end()) {
                         // NB if the transmission is also an RX duplicate we'll classify it as RFromOther for simplicity
                         origin = TransmissionProcessorOrigin::RFromMe;
                         matchedTxId = std::get<0>(*match);
@@ -408,15 +409,15 @@ bool TransmissionProcessor::processMessage(
                             return false;
                         }
                         this->prepMarkMFromMeMatched.finish();
-                        txUnmatchedBuffer.erase(match);
+                        locTxUnmatchedBuffer.erase(match);
                     }
-                    for(auto &[a, b, c] : txUnmatchedBuffer) {
+                    for(auto &[a, b, c] : locTxUnmatchedBuffer) {
                         c--;
                     }
-                    while(!txUnmatchedBuffer.isEmpty()) {
-                        auto &[a, b, c] = txUnmatchedBuffer.front();
+                    while(!locTxUnmatchedBuffer.isEmpty()) {
+                        auto &[a, b, c] = locTxUnmatchedBuffer.front();
                         if(c <= 0) {
-                            txUnmatchedBuffer.pop_front();
+                            locTxUnmatchedBuffer.pop_front();
                         } else {
                             break;
                         }
@@ -427,12 +428,12 @@ bool TransmissionProcessor::processMessage(
             case 'K':
                 // Call sign OK
                 if(msg.integers.size() > 0) {
-                    actualCallsign = msg.integers[0];
+                    locActualCallsign = msg.integers[0];
                 }
                 return true;
             case 'E':
                 // Reconnect OK
-                actualCallsign = desiredCallsign;
+                locActualCallsign = locDesiredCallsign;
                 return true;
             case 'U':
                 // Call sign in use

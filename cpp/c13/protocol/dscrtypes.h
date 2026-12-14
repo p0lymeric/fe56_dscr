@@ -65,7 +65,7 @@ struct DscrSpecialMusic {
     };
 
     static constexpr qsizetype RECURSION_LIMIT = 50;
-    static constexpr float SECOND_PER_HE6SECOND = 0.8069224;
+    static constexpr float SECOND_PER_HE6SECOND = 0.8069224f;
 
     struct Item;
 

@@ -6,10 +6,10 @@ ChatModel::ChatModel(QObject *parent) : QObject(parent) {
 
 ChatModel::~ChatModel() {}
 
-void ChatModel::init(TransmissionProcessor *tp, Dictionary *dictionary, EncKeySelect encKeySelect) {
-    this->tp = tp;
-    this->dictionary = dictionary;
-    this->encKeySelect = encKeySelect;
+void ChatModel::init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect) {
+    this->tp = pTp;
+    this->dictionary = pDictionary;
+    this->encKeySelect = rEncKeySelect;
 
     QObject::connect(this->tp, &TransmissionProcessor::dscrTransmissionSent, this, &ChatModel::onTransmissionProcessorDscrTransmissionSent);
     // QObject::connect(this->tp, &TransmissionProcessor::recievedSentEcho, this, &ChatModel::onTransmissionProcessorDscrTransmissionRecievedSentEcho);

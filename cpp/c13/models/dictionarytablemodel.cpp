@@ -6,9 +6,9 @@ DictionaryTableModel::DictionaryTableModel(QObject *parent) : QAbstractTableMode
     this->dictionary = nullptr;
 }
 
-void DictionaryTableModel::init(Dictionary *dictionary) {
+void DictionaryTableModel::init(Dictionary *pDictionary) {
     this->beginResetModel();
-    this->dictionary = dictionary;
+    this->dictionary = pDictionary;
     QObject::connect(this->dictionary, &Dictionary::dataChanged, this, [&](qsizetype flatIdxStart, qsizetype flatIdxEndIncl) {
         int rowStart = static_cast<int>(flatIdxStart);
         int rowEndIncl = static_cast<int>(flatIdxEndIncl);
