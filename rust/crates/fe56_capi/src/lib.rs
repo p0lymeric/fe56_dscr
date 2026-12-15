@@ -118,8 +118,11 @@ pub unsafe extern "C" fn fe56_mwis_symbolize(p_config: *const SymbolizerConfig, 
     RSymbolized { tokens, has_error: !symbolized.errors.is_empty(), traces }
 }
 
+/// # Safety
+///
+/// `r_symbolized` must be the value of an `RSymbolized` structure previously returned by `fe56_mwis_symbolize()`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_rsymbolized_free(r_symbolized: RSymbolized) {
+pub unsafe extern "C" fn fe56_rsymbolized_free(r_symbolized: RSymbolized) {
     unsafe {
         std::mem::drop(Vec::from_raw_parts(r_symbolized.tokens.ptr, r_symbolized.tokens.size, r_symbolized.tokens.capacity));
         std::mem::drop(Vec::from_raw_parts(r_symbolized.traces.ptr, r_symbolized.traces.size, r_symbolized.traces.capacity));
@@ -190,8 +193,11 @@ pub unsafe extern "C" fn fe56_simple_desymbolize(p_config: *const DesymbolizerCo
     }
 }
 
+/// # Safety
+///
+/// `r_desymbolized` must be the value of an `RDesymbolized` structure previously returned by `fe56_reformatter_desymbolize()` or `fe56_simple_desymbolize()`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_rdesymbolized_free(r_desymbolized: RDesymbolized) {
+pub unsafe extern "C" fn fe56_rdesymbolized_free(r_desymbolized: RDesymbolized) {
     unsafe {
         std::mem::drop(String::from_raw_parts(r_desymbolized.text.ptr, r_desymbolized.text.size, r_desymbolized.text.capacity));
         std::mem::drop(Vec::from_raw_parts(r_desymbolized.spans.ptr, r_desymbolized.spans.size, r_desymbolized.spans.capacity));

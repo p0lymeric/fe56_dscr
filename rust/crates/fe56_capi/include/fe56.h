@@ -202,6 +202,11 @@ struct Fe56RSymbolized fe56_mwis_symbolize(const struct Fe56SymbolizerConfig *p_
                                            const uint8_t *p_text,
                                            uintptr_t size);
 
+/**
+ * # Safety
+ *
+ * `r_symbolized` must be the value of an `RSymbolized` structure previously returned by `fe56_mwis_symbolize()`.
+ */
 void fe56_rsymbolized_free(struct Fe56RSymbolized r_symbolized);
 
 /**
@@ -228,6 +233,11 @@ struct Fe56RDesymbolized fe56_simple_desymbolize(const struct Fe56DesymbolizerCo
                                                  const int64_t *p_arr,
                                                  uintptr_t size);
 
+/**
+ * # Safety
+ *
+ * `r_desymbolized` must be the value of an `RDesymbolized` structure previously returned by `fe56_reformatter_desymbolize()` or `fe56_simple_desymbolize()`.
+ */
 void fe56_rdesymbolized_free(struct Fe56RDesymbolized r_desymbolized);
 
 #ifdef __cplusplus
