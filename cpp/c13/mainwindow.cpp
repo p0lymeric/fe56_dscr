@@ -16,9 +16,11 @@
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QScrollBar>
+#include <QTextBlock>
 
 enum UserTextFormatProperty {
-    TimeQDateTime = QTextFormat::Property::UserProperty,
+    MessageIdqint64 = QTextFormat::Property::UserProperty,
+    TimeQDateTime,
     SignalIdqint64,
     Callsign,
     OrbPlot,
@@ -54,6 +56,12 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     });
     QObject::connect(&this->chatModelAll, &ChatModel::appendChatMessage, this, [this](const DscrTransmissionDbLinked &trns) {
         this->pushToChatBrowser(trns, this->ui->chatBrowser2);
+    });
+    QObject::connect(&this->chatModelUnenc, &ChatModel::removeChatMessage, this, [this](qint64 msgId) {
+        this->deleteFromChatBrowser(msgId, this->ui->chatBrowser);
+    });
+    QObject::connect(&this->chatModelAll, &ChatModel::removeChatMessage, this, [this](qint64 msgId) {
+        this->deleteFromChatBrowser(msgId, this->ui->chatBrowser2);
     });
 
     this->ui->usersList->setModel(&this->usersModel);
@@ -180,6 +188,8 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                 cur.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
                 // qDebug() << cur.charFormat();
                 QTextCharFormat format = cur.charFormat();
+                QTextBlockFormat bFormat = cur.blockFormat();
+                QVariant msgIdProp = bFormat.property(UserTextFormatProperty::MessageIdqint64);
                 QVariant timeProp = format.property(UserTextFormatProperty::TimeQDateTime);
                 QVariant callsignProp = format.property(UserTextFormatProperty::Callsign);
                 QVariant idProp = format.property(UserTextFormatProperty::SignalIdqint64);
@@ -187,7 +197,12 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                 QVariant musicProp = format.property(UserTextFormatProperty::Music);
                 if(timeProp.isValid()) {
                     // qDebug() << timeProp.toDateTime();
-                    this->instantMouseoverToolTip.setText(timeProp.toDateTime().toString("yyyy-MM-dd HH:mm:ss t"));
+                    QString toolTip = timeProp.toDateTime().toString("yyyy-MM-dd HH:mm:ss t");
+                    if(msgIdProp.isValid()) {
+                        toolTip.append("\n#");
+                        toolTip.append(QString::number(msgIdProp.toLongLong()));
+                    }
+                    this->instantMouseoverToolTip.setText(toolTip);
                     this->instantMouseoverToolTip.adjustSize();
                     this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
                     this->instantMouseoverToolTip.show();
@@ -510,10 +525,12 @@ void MainWindow::pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBr
     QTextBlockFormat headerBlockFormat;
     headerBlockFormat.setTopMargin(6);
     headerBlockFormat.setBottomMargin(0);
+    headerBlockFormat.setProperty(UserTextFormatProperty::MessageIdqint64, trns.msgId);
 
     QTextBlockFormat messageBlockFormat;
     messageBlockFormat.setTopMargin(0);
     messageBlockFormat.setLeftMargin(sequenceWidth);
+    messageBlockFormat.setProperty(UserTextFormatProperty::MessageIdqint64, trns.msgId);
 
     // Declare individual text formats to style different parts of the message
     QTextCharFormat sequenceFormat;
@@ -590,6 +607,38 @@ void MainWindow::pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBr
     if(vBarOldAtBottom) {
         vBar->setValue(vBar->maximum());
     }
+}
+
+void MainWindow::deleteFromChatBrowser(qint64 msgId, QTextBrowser *browser) {
+    bool foundMsgId = false;
+    int startPos = -1;
+    int endPos = -1;
+    for(auto block = browser->document()->lastBlock(); block.isValid(); block = block.previous()) {
+        QVariant msgIdProp = block.blockFormat().property(UserTextFormatProperty::MessageIdqint64);
+        if(msgIdProp.isValid()) {
+            qint64 blockMsgId = msgIdProp.toLongLong();
+            if(!foundMsgId && blockMsgId == msgId) {
+                foundMsgId = true;
+                startPos = block.position() - 1;
+                endPos = block.position() + block.length() - 1;
+            } else if(foundMsgId && blockMsgId == msgId) {
+                startPos = block.position() - 1;
+            } else if(foundMsgId && blockMsgId != msgId) {
+                break;
+            } else if(blockMsgId < msgId) {
+                break;
+            }
+        }
+    }
+    if(!foundMsgId) {
+        return;
+    }
+    QTextCursor cur(browser->document());
+    cur.beginEditBlock();
+    cur.setPosition(startPos);
+    cur.setPosition(endPos, QTextCursor::KeepAnchor);
+    cur.removeSelectedText();
+    cur.endEditBlock();
 }
 
 void MainWindow::onDscrClientCallSignsChanged(const QDateTime &time, const QVector<qint64> &callSigns) {

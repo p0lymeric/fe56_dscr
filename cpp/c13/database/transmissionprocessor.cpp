@@ -117,11 +117,10 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
     }
 
     // load the deduplication buffer
-    // TODO getDbTransmissions also scans messages for attachments, which is slightly wasteful
-    QVector<DscrTransmissionDbLinked> deDupeTransmissions = this->getDbTransmissions(EncKeySelect { true, true, false, 0 }, TransmissionProcessor::MAX_ITEMS_IN_RX_DEDUPE_BUFFER);
+    QVector<DscrTransmission> deDupeTransmissions = this->getDbRxTransmissions(TransmissionProcessor::MAX_ITEMS_IN_RX_DEDUPE_BUFFER);
     for(auto &trns : deDupeTransmissions) {
-        this->rxDeduplicationQueue.push_back(trns.msg);
-        this->rxDeduplicationHash[trns.msg]++;
+        this->rxDeduplicationQueue.push_back(trns);
+        this->rxDeduplicationHash[trns]++;
     }
 
     return true;
@@ -146,11 +145,11 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
     }
 
     auto select = this->db->prepareStatement(QString(R"(
-        SELECT t.wsmessage_id, w.time_posix_ms, t.enc_key, w.kind, w.msg
+        SELECT t.wsmessage_id, w.time_posix_ms, t.callsign, t.enc_key, t.origin, w.kind, w.msg
         FROM memo_transmissions AS t
         JOIN log_wsmessages AS w
         ON t.wsmessage_id=w.id
-        WHERE %1 t.origin IN (0, 1) AND t.duplicate=0 AND t.wsmessage_id<:ws_message_id_before
+        WHERE %1 t.origin IN (0, 1, 2) AND t.duplicate=0 AND t.wsmessage_id<:ws_message_id_before
         ORDER BY t.wsmessage_id DESC
         LIMIT :limit
     )").arg(encKeyWhereClause));
@@ -177,15 +176,27 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
     while(select->next()) {
         qint64 msgId = select->value(0).toLongLong();
         QDateTime time = QDateTime::fromMSecsSinceEpoch(select->value(1).toLongLong());
-        QVariant encKey = select->value(2);
-        int kind = select->value(3).toInt();
-        QVariant msg = select->value(4);
+        qint64 callsign = select->value(2).toLongLong();
+        QVariant encKey = select->value(3);
+        TransmissionProcessorOrigin origin = static_cast<TransmissionProcessorOrigin>(select->value(4).toInt());
+        int kind = select->value(5).toInt();
+        QVariant msg = select->value(6);
         auto dMsg = DscrMessage::decode(kind, msg);
         if(!dMsg.has_value()) {
             return QVector<DscrTransmissionDbLinked>();
         }
-        // TODO M handling if origins 2/3 are routed through
-        auto trns = DscrTransmission::fromDscrRMessage(*dMsg);
+        std::optional<DscrTransmission> trns;
+        switch(origin) {
+            case TransmissionProcessorOrigin::RFromOther:
+            case TransmissionProcessorOrigin::RFromMe:
+                trns = DscrTransmission::fromDscrRMessage(*dMsg);
+                break;
+            case TransmissionProcessorOrigin::MFromMeUnmatched:
+                trns = DscrTransmission::fromDscrMMessage(*dMsg, callsign);
+                break;
+            default:
+                break;
+        }
         if(!trns.has_value()) {
             return QVector<DscrTransmissionDbLinked>();
         }
@@ -199,6 +210,54 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
     }
     if(select->lastError().isValid()) {
         return QVector<DscrTransmissionDbLinked>();
+    }
+    std::reverse(results.begin(), results.end());
+    return results;
+}
+
+QVector<DscrTransmission> TransmissionProcessor::getDbRxTransmissions(int limit) {
+    QVector<DscrTransmission> results;
+
+    auto select = this->db->prepareStatement(R"(
+        SELECT w.kind, w.msg
+        FROM memo_transmissions AS t
+        JOIN log_wsmessages AS w
+        ON t.wsmessage_id=w.id
+        WHERE t.origin IN (0, 1) AND t.duplicate=0
+        ORDER BY t.wsmessage_id DESC
+        LIMIT :limit
+    )");
+
+    if(!select.has_value()) {
+        return results;
+    }
+
+    select->setForwardOnly(true);
+    select->bindValue(":limit", limit);
+    if(!select->exec()) {
+        return results;
+    }
+    if(select->lastError().isValid()) {
+        // "Note: To make sure the forward-only query completed successfully, the application should check lastError()
+        // for an error not only after executing the query, but also after navigating the query results."
+        return results;
+    }
+
+    while(select->next()) {
+        int kind = select->value(0).toInt();
+        QVariant msg = select->value(1);
+        auto dMsg = DscrMessage::decode(kind, msg);
+        if(!dMsg.has_value()) {
+            return QVector<DscrTransmission>();
+        }
+        auto trns = DscrTransmission::fromDscrRMessage(*dMsg);
+        if(!trns.has_value()) {
+            return QVector<DscrTransmission>();
+        }
+        results.append(*trns);
+    }
+    if(select->lastError().isValid()) {
+        return QVector<DscrTransmission>();
     }
     std::reverse(results.begin(), results.end());
     return results;
@@ -228,7 +287,6 @@ void TransmissionProcessor::onWsMessageLogDscrTransmissionSent(const QDateTime &
     );
     switch(msg.signifier) {
         case 'M': {
-            // TODO IF ORIGINS 2/3 ARE ROUTED THROUGH NEED TO SIGNAL TO CHATMODEL THAT A SENT MESSAGE WAS PAIRED!!!!
             if(this->actualCallsign.has_value()) {
                 auto transmission = DscrTransmission::fromDscrMMessage(msg, *this->actualCallsign);
                 if(transmission.has_value()) {
@@ -272,7 +330,6 @@ void TransmissionProcessor::onWsMessageLogDscrTransmissionReceived(const QDateTi
     switch(msg.signifier) {
         case 'R': {
             // Received Message
-            // TODO IF ORIGINS 2/3 ARE ROUTED THROUGH NEED TO SIGNAL TO CHATMODEL THAT A SENT MESSAGE WAS PAIRED!!!!
             if(!isDuplicate) {
                 auto transmission = DscrTransmission::fromDscrRMessage(msg);
                 if(transmission.has_value()) {
@@ -281,6 +338,9 @@ void TransmissionProcessor::onWsMessageLogDscrTransmissionReceived(const QDateTi
                         if(transmission->symbols[0] == -65535) {
                             encKey = transmission->symbols[1];
                         }
+                    }
+                    if(matchedTxId.has_value()) {
+                        emit this->dscrTransmissionReceivedSentEcho(*matchedTxId);
                     }
                     emit this->dscrTransmissionReceived(DscrTransmissionDbLinked {
                         time,

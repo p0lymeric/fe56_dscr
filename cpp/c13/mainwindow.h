@@ -33,6 +33,7 @@ private slots:
 
 private:
     void pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBrowser *browser);
+    void deleteFromChatBrowser(qint64 msgId, QTextBrowser *browser);
     bool eventFilterChatBrowser(QTextBrowser *browser, QEvent *event);
     bool selectDictionaryEntry(qint64 id);
 

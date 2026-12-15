@@ -2,6 +2,7 @@
 
 #include "database/dictionary.h"
 #include "database/transmissionprocessor.h"
+#include "protocol/dscrtypes.h"
 
 #include <QObject>
 #include <QDateTime>
@@ -20,13 +21,13 @@ public:
 
 public slots:
     void onTransmissionProcessorDscrTransmissionSent(const DscrTransmissionDbLinked &trns);
-    // void onTransmissionProcessorDscrTransmissionRecievedSentEcho(qint64 msgId);
+    void onTransmissionProcessorDscrTransmissionReceivedSentEcho(qint64 msgId);
     void onTransmissionProcessorDscrTransmissionReceived(const DscrTransmissionDbLinked &trns);
     void onDictionaryDataChanged(qsizetype flatIdxStart, qsizetype flatIdxEndIncl);
 
 signals:
     void appendChatMessage(const DscrTransmissionDbLinked &trns);
-    // void removeChatMessage(qint64 msgId);
+    void removeChatMessage(qint64 msgId);
     void retranslateAll();
 
 private:

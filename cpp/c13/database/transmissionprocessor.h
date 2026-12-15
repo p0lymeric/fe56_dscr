@@ -42,7 +42,7 @@ public slots:
 
 signals:
     void dscrTransmissionSent(const DscrTransmissionDbLinked &trns);
-    // void dscrTransmissionRecievedSentEcho(qint64 msgId);
+    void dscrTransmissionReceivedSentEcho(qint64 msgId);
     void dscrTransmissionReceived(const DscrTransmissionDbLinked &trns);
     void callSignsChanged(const QDateTime &time, const QVector<qint64> &callSigns);
 
@@ -50,6 +50,8 @@ private:
     static constexpr int MAX_ITEMS_IN_RX_DEDUPE_BUFFER = 128;
     static constexpr int MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED = 16;
     static constexpr int MAX_M_MSG_IN_TX_UNMATCHED_BUFFER = 16;
+
+    QVector<DscrTransmission> getDbRxTransmissions(int limit);
 
     bool processMessage(
         std::optional<qint64> &desiredCallsign,
