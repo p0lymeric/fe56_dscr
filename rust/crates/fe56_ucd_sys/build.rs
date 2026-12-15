@@ -57,25 +57,25 @@ fn main() {
         let unicodedata_txt = fs::read_to_string(UNICODEDATA_TXT).unwrap();
 
         let mut ucd_rs = String::new();
-        let _ = write!(ucd_rs, "{}", "// This is an auto-generated file, partially derived from the Unicode Character Database.\n");
+        let _ = writeln!(ucd_rs, "// This is an auto-generated file, partially derived from the Unicode Character Database.");
 
-        let _ = write!(ucd_rs, "{}", "pub static CASEFOLD_FULL: &[(char, &str)] = &[");
+        let _ = write!(ucd_rs, "pub static CASEFOLD_FULL: &[(char, &str)] = &[");
         for (c, n) in parse_casefolding_txt(&casefolding_txt, false) {
             let _ = write!(ucd_rs, "('{}',\"{}\"),", c.escape_default(), n.escape_default());
         }
-        let _ = write!(ucd_rs, "{}", "];\n");
+        let _ = writeln!(ucd_rs, "];");
 
-        // let _ = write!(ucd_rs, "{}", "pub static CASEFOLD_SIMPLE: &[(char, char)] = &[");
+        // let _ = write!(ucd_rs, "pub static CASEFOLD_SIMPLE: &[(char, char)] = &[");
         // for (c, n) in parse_casefolding_txt(&casefolding_txt, true) {
         //     let _ = write!(ucd_rs, "('{}','{}'),", c.escape_default(), n.escape_default());
         // }
-        // let _ = write!(ucd_rs, "{}", "];\n");
+        // let _ = writeln!(ucd_rs, "];");
 
-        let _ = write!(ucd_rs, "{}", "pub static UPPERCASE_SIMPLE: &[(char, char)] = &[");
+        let _ = write!(ucd_rs, "pub static UPPERCASE_SIMPLE: &[(char, char)] = &[");
         for (c, u) in parse_unicodedata_txt(&unicodedata_txt) {
             let _ = write!(ucd_rs, "('{}','{}'),", c.escape_default(), u.escape_default());
         }
-        let _ = write!(ucd_rs, "{}", "];\n");
+        let _ = writeln!(ucd_rs, "];");
 
         #[cfg(feature = "run-codegen-and-use-output")]
         {

@@ -113,13 +113,13 @@ impl Coordinator {
     }
 
     pub fn conncast_ws(&self, msg: tungstenite::Message) {
-        for (_addr, front) in &self.client_fronts {
+        for front in self.client_fronts.values() {
             Self::unicast_ws(front, msg.clone());
         }
     }
 
     pub fn peercast_ws(&self, msg: tungstenite::Message) {
-        for (_call_sign, addr) in &self.peers {
+        for addr in self.peers.values() {
             if let Some(peer) = self.client_fronts.get(addr) {
                 Self::unicast_ws(peer, msg.clone());
             }
@@ -141,11 +141,9 @@ impl Coordinator {
             }
             sender_front.call_sign = Some(call_sign);
             let old_addr = self.peers.insert(call_sign, addr);
-            if let Some(old_addr) = old_addr {
-                if let Some(old_front) = self.client_fronts.get_mut(&old_addr) {
-                    old_front.call_sign = None;
-                    return Some(old_front);
-                }
+            if let Some(old_addr) = old_addr && let Some(old_front) = self.client_fronts.get_mut(&old_addr) {
+                old_front.call_sign = None;
+                return Some(old_front);
             }
         }
         None
@@ -227,11 +225,9 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 coord.client_fronts.insert(addr, sender);
             },
             CoordinatorCommand::ConnectionDown { addr } => {
-                if let Some(call_sign) = coord.disconnect(addr) {
-                    if !coord.shutting_down {
-                        coord.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
-                        coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
-                    }
+                if let Some(call_sign) = coord.disconnect(addr) && !coord.shutting_down {
+                    coord.archive_write(&format!("{},off,{}\n", now, call_sign)).await;
+                    coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
                 }
             },
             CoordinatorCommand::SetCallSign { addr, call_sign, reconnect } => {
@@ -270,7 +266,7 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                         coord.peercast_dscr(&message::Message::CallSignsUpdate(coord.peers.keys().copied().collect()));
                         if never_registered {
                             for msg in &coord.msgs {
-                                Coordinator::unicast_dscr(sender, &msg);
+                                Coordinator::unicast_dscr(sender, msg);
                             }
                         }
                     }
@@ -280,23 +276,21 @@ async fn coordinator_task(config: &GlobalConfig, mut inbox: mpsc::UnboundedRecei
                 if coord.shutting_down {
                     continue;
                 }
-                if let Some(sender) = coord.client_fronts.get(&addr) {
-                    if let Some(call_sign) = sender.call_sign {
-                        let mut line = format!("{},msg,{},{}", now, call_sign, coord.seq);
-                        for s in &items {
-                            line.push(',');
-                            line.push_str(&s.to_string());
-                        }
-                        line.push('\n');
-                        coord.archive_write(&line).await;
-                        let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord.seq, message: items };
-                        coord.seq = if coord.seq == config.top_message_seq { config.bot_message_seq } else { coord.seq + 1 };
-                        coord.peercast_dscr(&r_message);
-                        if coord.msgs.len() >= config.max_message_history {
-                            coord.msgs.pop_front();
-                        }
-                        coord.msgs.push_back(r_message);
+                if let Some(sender) = coord.client_fronts.get(&addr) && let Some(call_sign) = sender.call_sign {
+                    let mut line = format!("{},msg,{},{}", now, call_sign, coord.seq);
+                    for s in &items {
+                        line.push(',');
+                        line.push_str(&s.to_string());
                     }
+                    line.push('\n');
+                    coord.archive_write(&line).await;
+                    let r_message = message::Message::ReceivedMessage { call_sign, sequence_num: coord.seq, message: items };
+                    coord.seq = if coord.seq == config.top_message_seq { config.bot_message_seq } else { coord.seq + 1 };
+                    coord.peercast_dscr(&r_message);
+                    if coord.msgs.len() >= config.max_message_history {
+                        coord.msgs.pop_front();
+                    }
+                    coord.msgs.push_back(r_message);
                 }
             },
             CoordinatorCommand::Shutdown => {
@@ -387,10 +381,8 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
                                                 coordinator_tobox.send(CoordinatorCommand::SetCallSign { addr, call_sign, reconnect: reconnect_bool }).expect("Error issuing command to coordinator");
                                             }
                                         },
-                                        message::Message::BroadcastMessage(items) => {
-                                            if items.len() <= config.max_message_symbols {
-                                                coordinator_tobox.send(CoordinatorCommand::BroadcastMessage { addr, items }).expect("Error issuing command to coordinator");
-                                            }
+                                        message::Message::BroadcastMessage(items) if items.len() <= config.max_message_symbols => {
+                                            coordinator_tobox.send(CoordinatorCommand::BroadcastMessage { addr, items }).expect("Error issuing command to coordinator");
                                         },
                                         _ => {}
                                     }
@@ -426,26 +418,24 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
     }
 
     coordinator_tobox.send(CoordinatorCommand::ConnectionDown { addr }).expect("Error issuing command to coordinator");
-    if wait_for_drain {
-        if time::timeout(Duration::from_secs(config.max_close_timeout_sec), async {
-            loop {
-                match incoming.next().await {
-                    None => {
-                        debug!("Incoming socket closed gracefully");
-                        break;
-                    },
-                    Some(Err(err)) => {
-                        debug!("Incoming WebSocket errored: {:?}", err);
-                        break;
-                    },
-                    Some(Ok(msg)) => {
-                        trace!("Received WebSocket message: {:?}", msg);
-                    }
+    if wait_for_drain && time::timeout(Duration::from_secs(config.max_close_timeout_sec), async {
+        loop {
+            match incoming.next().await {
+                None => {
+                    debug!("Incoming socket closed gracefully");
+                    break;
+                },
+                Some(Err(err)) => {
+                    debug!("Incoming WebSocket errored: {:?}", err);
+                    break;
+                },
+                Some(Ok(msg)) => {
+                    trace!("Received WebSocket message: {:?}", msg);
                 }
             }
-        }).await.is_err() {
-            warn!("Timed out before observing client WebSocket Close");
         }
+    }).await.is_err() {
+        warn!("Timed out before observing client WebSocket Close");
     }
     info!("Connection disconnected");
 }
@@ -527,14 +517,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let (coordinator_tobox, coordinator_inbox) = mpsc::unbounded_channel();
 
-    let mut coordinator = tokio::spawn(coordinator_task(&config, coordinator_inbox));
+    let mut coordinator = tokio::spawn(coordinator_task(config, coordinator_inbox));
 
     // Spawn the Coordinator and monitor for new connections
     loop {
         tokio::select! {
             maybe_stream = listener.accept() => {
                 if let Ok((stream, addr)) = maybe_stream {
-                    tokio::spawn(handle_connection(&config, coordinator_tobox.clone(), stream, addr));
+                    tokio::spawn(handle_connection(config, coordinator_tobox.clone(), stream, addr));
                 }
             }
             _ = &mut coordinator => {

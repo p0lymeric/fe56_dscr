@@ -339,7 +339,7 @@ impl Symbolizer for MwisSymbolizer {
                 opt_schedule.push(j);
                 j = precedes[j];
             } else {
-                j = j - 1;
+                j -= 1;
             }
         }
 
@@ -389,7 +389,7 @@ impl Symbolizer for MwisSymbolizer {
         }
 
         // Trace ambiguous spans
-        fn trace_ambiguous_endpoint(errors: &mut Vec<SymbolizerError>, weights: &Vec<MwisWeight>, precedes: &Vec<usize>, optimal: &Vec<MwisWeight>, token_candidates: &Vec<dictionary::TokenizeResult>, j: usize) -> Vec<SymbolizerTrace> {
+        fn trace_ambiguous_endpoint(errors: &mut Vec<SymbolizerError>, weights: &[MwisWeight], precedes: &[usize], optimal: &[MwisWeight], token_candidates: &[dictionary::TokenizeResult], j: usize) -> Vec<SymbolizerTrace> {
             let mut traces_to_push: Vec<SymbolizerTrace> = Vec::new();
 
             let mut left_divergence: Vec<SymbolizerToken> = Vec::new();
@@ -409,7 +409,7 @@ impl Symbolizer for MwisSymbolizer {
                         left_divergence.push(SymbolizerToken { id: tk.id, span: tk.span.into() });
                         j_left = precedes[j_left];
                     } else {
-                        j_left = j_left - 1;
+                        j_left -= 1;
                     }
                 } else {
                     let compare = (weights[j_right] + optimal[precedes[j_right]]).cmp(&optimal[j_right - 1]);
@@ -418,7 +418,7 @@ impl Symbolizer for MwisSymbolizer {
                         right_divergence.push(SymbolizerToken { id: tk.id, span: tk.span.into() });
                         j_right = precedes[j_right];
                     } else {
-                        j_right = j_right - 1;
+                        j_right -= 1;
                     }
                 }
             }
@@ -449,7 +449,7 @@ impl Symbolizer for MwisSymbolizer {
                 span: (start..tk_left.span.end).into()
             });
 
-            return traces_to_push;
+            traces_to_push
         }
 
         let mut start_next = input.len();
@@ -492,7 +492,7 @@ impl Symbolizer for MwisSymbolizer {
                 _ => {
                     tokens.push(SymbolizerToken {
                         id: tk.id,
-                        span: span,
+                        span,
                     });
                     if let Some(ambiguous_trace) = maybe_ambiguous_trace {
                         traces.push(ambiguous_trace);

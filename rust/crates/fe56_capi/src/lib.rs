@@ -35,8 +35,12 @@ pub extern "C" fn fe56_dictionary_new() -> *mut ShadowDictionary {
     Box::into_raw(Box::new(ShadowDictionary::new()))
 }
 
+/// # Safety
+///
+/// `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
+/// `p_word` and `size` must form a valid UTF-8 slice. If `size == 0`, `p_word` may be a null or non-null pointer.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_dictionary_add(p_dictionary: *mut ShadowDictionary, id: i64, p_word: *const u8, size: usize, format: Formatting) -> bool {
+pub unsafe extern "C" fn fe56_dictionary_add(p_dictionary: *mut ShadowDictionary, id: i64, p_word: *const u8, size: usize, format: Formatting) -> bool {
     let dictionary = unsafe { &mut *p_dictionary };
     let word = unsafe {
         str::from_utf8_unchecked(if p_word.is_null() {
@@ -48,24 +52,33 @@ pub extern "C" fn fe56_dictionary_add(p_dictionary: *mut ShadowDictionary, id: i
     dictionary.add(id, Definition {
         word: word.to_string(),
         desc: "".to_string(),
-        format: format,
+        format,
     })
 }
 
+/// # Safety
+///
+/// `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_dictionary_remove(p_dictionary: *mut ShadowDictionary, id: i64) -> bool {
+pub unsafe extern "C" fn fe56_dictionary_remove(p_dictionary: *mut ShadowDictionary, id: i64) -> bool {
     let dictionary = unsafe { &mut *p_dictionary };
     dictionary.remove(id)
 }
 
+/// # Safety
+///
+/// `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_dictionary_set_global_format(p_dictionary: *mut ShadowDictionary, formatting: Formatting) -> bool {
+pub unsafe extern "C" fn fe56_dictionary_set_global_format(p_dictionary: *mut ShadowDictionary, formatting: Formatting) -> bool {
     let dictionary = unsafe { &mut *p_dictionary };
     dictionary.set_global_format(formatting)
 }
 
+/// # Safety
+///
+/// `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_dictionary_free(p_dictionary: *mut ShadowDictionary) {
+pub unsafe extern "C" fn fe56_dictionary_free(p_dictionary: *mut ShadowDictionary) {
     unsafe { std::mem::drop(Box::from_raw(p_dictionary)); }
 }
 
@@ -77,8 +90,13 @@ pub struct RSymbolized {
     pub traces: RVec<SymbolizerTrace>,
 }
 
+/// # Safety
+///
+/// `p_config` must point to a SymbolizerConfig structure.
+/// `p_dictionary` must point to data allocated by `fe56_dictionary_new()`.
+/// `p_text` and `size` must form a valid UTF-8 slice. If `size == 0`, `p_text` may be a null or non-null pointer.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_mwis_symbolize(p_config: *const SymbolizerConfig, p_dictionary: *const ShadowDictionary, p_text: *const u8, size: usize) -> RSymbolized {
+pub unsafe extern "C" fn fe56_mwis_symbolize(p_config: *const SymbolizerConfig, p_dictionary: *const ShadowDictionary, p_text: *const u8, size: usize) -> RSymbolized {
     let config = unsafe { &*p_config };
     let dictionary = unsafe { &*p_dictionary };
     let text = unsafe {
@@ -97,7 +115,7 @@ pub extern "C" fn fe56_mwis_symbolize(p_config: *const SymbolizerConfig, p_dicti
     let (traces_ptr, traces_size, traces_capacity) = symbolized.traces.into_raw_parts();
     let traces = RVec { ptr: traces_ptr, size: traces_size, capacity: traces_capacity };
 
-    return RSymbolized { tokens, has_error: !symbolized.errors.is_empty(), traces };
+    RSymbolized { tokens, has_error: !symbolized.errors.is_empty(), traces }
 }
 
 #[unsafe(no_mangle)]
@@ -116,8 +134,13 @@ pub struct RDesymbolized {
     traces: RVec<DesymbolizerTrace>,
 }
 
+/// # Safety
+///
+/// `p_config` must point to a DesymbolizerConfig structure.
+/// `p_dictionary` must point to data allocated by `fe56_dictionary_new()`.
+/// `p_arr` and `size` must point to a valid span of `i64`. If `size == 0`, `p_arr` may be a null or non-null pointer.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_reformatter_desymbolize(p_config: *const DesymbolizerConfig, p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
+pub unsafe extern "C" fn fe56_reformatter_desymbolize(p_config: *const DesymbolizerConfig, p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
     let config = unsafe { &*p_config };
     let dictionary = unsafe { &*p_dictionary };
     let arr = if p_arr.is_null() {
@@ -139,8 +162,13 @@ pub extern "C" fn fe56_reformatter_desymbolize(p_config: *const DesymbolizerConf
     }
 }
 
+/// # Safety
+///
+/// `p_config` must point to a DesymbolizerConfig structure.
+/// `p_dictionary` must point to data allocated by `fe56_dictionary_new()`.
+/// `p_arr` and `size` must point to a valid span of `i64`. If `size == 0`, `p_arr` may be a null or non-null pointer.
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_simple_desymbolize(p_config: *const DesymbolizerConfig, p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
+pub unsafe extern "C" fn fe56_simple_desymbolize(p_config: *const DesymbolizerConfig, p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
     let config = unsafe { &*p_config };
     let dictionary = unsafe { &*p_dictionary };
     let arr = if p_arr.is_null() {

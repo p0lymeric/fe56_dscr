@@ -82,7 +82,7 @@ impl<T: Ord + Copy> RTrie<T> {
         let mut maybe_youngest_ca_with_cousin: Option<(*mut RTrieNode<T>, char)> = None;
 
         // Seed the youngest common ancestor as the root
-        if let Some(c) = word.chars().rev().next() {
+        if let Some(c) = word.chars().next_back() {
             maybe_youngest_ca_with_cousin = Some((rnode, c));
         }
 
@@ -132,15 +132,11 @@ impl<T: Ord + Copy> RTrie<T> {
             if let Some(id) = node_ids_iter.next() {
                 return Some(RTrieResult { id: *id, length });
             }
-            if let Some(c) = text_iter.next() {
-                if let Some(next_node) = node.children.get(&c) {
-                    node = next_node;
-                    node_ids_iter = node.ids.iter();
-                    // Remember that UTF-8 characters span a variable number of bytes
-                    length += c.len_utf8();
-                } else {
-                    return None;
-                }
+            if let Some(c) = text_iter.next() && let Some(next_node) = node.children.get(&c) {
+                node = next_node;
+                node_ids_iter = node.ids.iter();
+                // Remember that UTF-8 characters span a variable number of bytes
+                length += c.len_utf8();
             } else {
                 return None;
             }

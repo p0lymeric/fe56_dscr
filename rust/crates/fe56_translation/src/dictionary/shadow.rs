@@ -35,6 +35,12 @@ impl ShadowDictionary {
     }
 }
 
+impl Default for ShadowDictionary {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Dictionary for ShadowDictionary {
     fn get(&self, id: SymbolT) -> Option<&Definition> {
         self.defs.get(&id).map(|x| &x.def)

@@ -7,7 +7,7 @@ use fe56_translation::compiler::SymbolizerErrorKind::{AmbiguousSpan, EntryNotFou
 use fe56_translation::compiler::mwis::MwisSymbolizer;
 use fe56_translation::dictionary::shadow::ShadowDictionary;
 use fe56_translation::dictionary::{Definition, Dictionary, DictionaryMut, Formatting, TokenizeResultKind};
-use fe56_translation::compiler::{Symbolized, Symbolizer, SymbolizerToken};
+use fe56_translation::compiler::{Symbolized, Symbolizer, SymbolizerConfig, SymbolizerToken};
 
 fn main() {
     let native_options = eframe::NativeOptions::default();
@@ -67,7 +67,8 @@ impl eframe::App for MyEguiApp {
             let response = ui.add(egui::TextEdit::multiline(&mut self.my_string).desired_width(f32::INFINITY));
             if response.changed() {
                 // self.my_string = fe56_translation::case::to_uppercase_simple(&self.my_string);
-                self.my_tokenization = MwisSymbolizer.symbolize(&self.dictionary, &self.my_string);
+                let config = SymbolizerConfig { case_sensitive: true };
+                self.my_tokenization = MwisSymbolizer.symbolize(&config, &self.dictionary, &self.my_string);
             }
             // ui.add(egui::TextEdit::singleline(&mut self.my_string.as_str()));
             let mut underline = vec![' '; self.my_string.len()];

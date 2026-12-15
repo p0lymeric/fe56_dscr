@@ -156,19 +156,47 @@ extern "C" {
 
 struct Fe56ShadowDictionary *fe56_dictionary_new(void);
 
+/**
+ * # Safety
+ *
+ * `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
+ * `p_word` and `size` must form a valid UTF-8 slice. If `size == 0`, `p_word` may be a null or non-null pointer.
+ */
 bool fe56_dictionary_add(struct Fe56ShadowDictionary *p_dictionary,
                          int64_t id,
                          const uint8_t *p_word,
                          uintptr_t size,
                          struct Fe56Formatting format);
 
+/**
+ * # Safety
+ *
+ * `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
+ */
 bool fe56_dictionary_remove(struct Fe56ShadowDictionary *p_dictionary, int64_t id);
 
+/**
+ * # Safety
+ *
+ * `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
+ */
 bool fe56_dictionary_set_global_format(struct Fe56ShadowDictionary *p_dictionary,
                                        struct Fe56Formatting formatting);
 
+/**
+ * # Safety
+ *
+ * `p_dictionary` must point to mutable data allocated by `fe56_dictionary_new()`.
+ */
 void fe56_dictionary_free(struct Fe56ShadowDictionary *p_dictionary);
 
+/**
+ * # Safety
+ *
+ * `p_config` must point to a SymbolizerConfig structure.
+ * `p_dictionary` must point to data allocated by `fe56_dictionary_new()`.
+ * `p_text` and `size` must form a valid UTF-8 slice. If `size == 0`, `p_text` may be a null or non-null pointer.
+ */
 struct Fe56RSymbolized fe56_mwis_symbolize(const struct Fe56SymbolizerConfig *p_config,
                                            const struct Fe56ShadowDictionary *p_dictionary,
                                            const uint8_t *p_text,
@@ -176,11 +204,25 @@ struct Fe56RSymbolized fe56_mwis_symbolize(const struct Fe56SymbolizerConfig *p_
 
 void fe56_rsymbolized_free(struct Fe56RSymbolized r_symbolized);
 
+/**
+ * # Safety
+ *
+ * `p_config` must point to a DesymbolizerConfig structure.
+ * `p_dictionary` must point to data allocated by `fe56_dictionary_new()`.
+ * `p_arr` and `size` must point to a valid span of `i64`. If `size == 0`, `p_arr` may be a null or non-null pointer.
+ */
 struct Fe56RDesymbolized fe56_reformatter_desymbolize(const struct Fe56DesymbolizerConfig *p_config,
                                                       const struct Fe56ShadowDictionary *p_dictionary,
                                                       const int64_t *p_arr,
                                                       uintptr_t size);
 
+/**
+ * # Safety
+ *
+ * `p_config` must point to a DesymbolizerConfig structure.
+ * `p_dictionary` must point to data allocated by `fe56_dictionary_new()`.
+ * `p_arr` and `size` must point to a valid span of `i64`. If `size == 0`, `p_arr` may be a null or non-null pointer.
+ */
 struct Fe56RDesymbolized fe56_simple_desymbolize(const struct Fe56DesymbolizerConfig *p_config,
                                                  const struct Fe56ShadowDictionary *p_dictionary,
                                                  const int64_t *p_arr,
