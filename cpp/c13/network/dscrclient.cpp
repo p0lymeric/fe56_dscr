@@ -82,17 +82,25 @@ void DscrClient::register_(qint64 callSign, bool tryFastReregister) {
     this->attemptRegister();
 }
 
-void DscrClient::sendDscrTransmission(const QVector<qint64> &symbols) {
+bool DscrClient::sendDscrTransmission(const QVector<qint64> &symbols) {
     if(this->clientState != DscrClient::ClientState::Registered) {
-        return;
+        return false;
     }
-    if(symbols.length() > 0) {
-        QString message = "M";
+    QString message;
+    if(symbols.length() == 0) {
+        // The reference server interprets "M," as an empty message.
+        // Empty messages are out-of-spec, however.
+        // If trailing commas were to be supported, M message decoding logic would need to be modified as well.
+        // message = "M,";
+        return false;
+    } else {
+        message = "M";
         for(auto symbol : symbols) {
             message += QString(",%1").arg(symbol);
         }
-        this->sendWsTextMessage(message);
     }
+    this->sendWsTextMessage(message);
+    return true;
 }
 
 DscrClient::ClientState DscrClient::getClientState() const {

@@ -356,9 +356,12 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                 if((eventKey->key() == Qt::Key_Enter || eventKey->key() == Qt::Key_Return) && (eventKey->modifiers() & Qt::ControlModifier)) {
                     if(this->canSend) {
                         qDebug() << "Send" << this->signalsToSend;
-                        this->core->dscrClient.sendDscrTransmission(this->signalsToSend);
-                        this->ui->messageEditor->clear();
-                        this->ui->signalViz->clear();
+                        if(this->core->dscrClient.sendDscrTransmission(this->signalsToSend)) {
+                            this->ui->messageEditor->clear();
+                            this->ui->signalViz->clear();
+                        } else {
+                            qDebug() << "Send failed";
+                        }
                     } else {
                         qDebug() << "canSend is false";
                     }

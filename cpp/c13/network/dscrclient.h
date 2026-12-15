@@ -29,7 +29,7 @@ public:
     void close();
 
     void register_(qint64 callSign, bool tryFastReregister);
-    void sendDscrTransmission(const QVector<qint64> &symbols);
+    bool sendDscrTransmission(const QVector<qint64> &symbols);
 
     ClientState getClientState() const;
     const QUrl &getUrl() const;
