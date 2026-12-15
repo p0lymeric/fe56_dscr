@@ -107,10 +107,48 @@ typedef struct Fe56RVec_SymbolizerSpan_usize {
     uintptr_t capacity;
 } Fe56RVec_SymbolizerSpan_usize;
 
+typedef enum Fe56DesymbolizerTraceKind_Tag {
+    Known,
+    Unknown,
+    WhitespaceOrEmptySep,
+} Fe56DesymbolizerTraceKind_Tag;
+
+typedef struct Fe56Known_Body {
+    Fe56SymbolT id;
+} Fe56Known_Body;
+
+typedef struct Fe56Unknown_Body {
+    Fe56SymbolT id;
+} Fe56Unknown_Body;
+
+typedef struct Fe56DesymbolizerTraceKind {
+    Fe56DesymbolizerTraceKind_Tag tag;
+    union {
+        Fe56Known_Body known;
+        Fe56Unknown_Body unknown;
+    };
+} Fe56DesymbolizerTraceKind;
+
+typedef struct Fe56DesymbolizerTrace {
+    struct Fe56SymbolizerSpan_usize span;
+    struct Fe56DesymbolizerTraceKind kind;
+} Fe56DesymbolizerTrace;
+
+typedef struct Fe56RVec_DesymbolizerTrace {
+    struct Fe56DesymbolizerTrace *ptr;
+    uintptr_t size;
+    uintptr_t capacity;
+} Fe56RVec_DesymbolizerTrace;
+
 typedef struct Fe56RDesymbolized {
     struct Fe56RStr text;
     struct Fe56RVec_SymbolizerSpan_usize spans;
+    struct Fe56RVec_DesymbolizerTrace traces;
 } Fe56RDesymbolized;
+
+typedef struct Fe56DesymbolizerConfig {
+    bool display_bare_id_form;
+} Fe56DesymbolizerConfig;
 
 #ifdef __cplusplus
 extern "C" {
@@ -138,11 +176,13 @@ struct Fe56RSymbolized fe56_mwis_symbolize(const struct Fe56SymbolizerConfig *p_
 
 void fe56_rsymbolized_free(struct Fe56RSymbolized r_symbolized);
 
-struct Fe56RDesymbolized fe56_reformatter_desymbolize(const struct Fe56ShadowDictionary *p_dictionary,
+struct Fe56RDesymbolized fe56_reformatter_desymbolize(const struct Fe56DesymbolizerConfig *p_config,
+                                                      const struct Fe56ShadowDictionary *p_dictionary,
                                                       const int64_t *p_arr,
                                                       uintptr_t size);
 
-struct Fe56RDesymbolized fe56_simple_desymbolize(const struct Fe56ShadowDictionary *p_dictionary,
+struct Fe56RDesymbolized fe56_simple_desymbolize(const struct Fe56DesymbolizerConfig *p_config,
+                                                 const struct Fe56ShadowDictionary *p_dictionary,
                                                  const int64_t *p_arr,
                                                  uintptr_t size);
 

@@ -1,4 +1,6 @@
 use fe56_translation::compiler::Desymbolizer;
+use fe56_translation::compiler::DesymbolizerConfig;
+use fe56_translation::compiler::DesymbolizerTrace;
 use fe56_translation::compiler::Symbolizer;
 use fe56_translation::compiler::SymbolizerConfig;
 use fe56_translation::compiler::SymbolizerSpan;
@@ -111,10 +113,12 @@ pub extern "C" fn fe56_rsymbolized_free(r_symbolized: RSymbolized) {
 pub struct RDesymbolized {
     text: RStr,
     spans: RVec<SymbolizerSpan<usize>>,
+    traces: RVec<DesymbolizerTrace>,
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_reformatter_desymbolize(p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
+pub extern "C" fn fe56_reformatter_desymbolize(p_config: *const DesymbolizerConfig, p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
+    let config = unsafe { &*p_config };
     let dictionary = unsafe { &*p_dictionary };
     let arr = if p_arr.is_null() {
         &[]
@@ -122,19 +126,22 @@ pub extern "C" fn fe56_reformatter_desymbolize(p_dictionary: *const ShadowDictio
         unsafe { std::slice::from_raw_parts(p_arr, size) }
     };
 
-    let desymbolized = CReformatterDesymbolizer.desymbolize(dictionary, arr);
+    let desymbolized = CReformatterDesymbolizer.desymbolize(config, dictionary, arr);
 
     let (text_ptr, text_size, text_capacity) = desymbolized.text.into_raw_parts();
     let (spans_ptr, spans_size, spans_capacity) = desymbolized.spans.into_raw_parts();
+    let (traces_ptr, traces_size, traces_capacity) = desymbolized.traces.into_raw_parts();
 
     RDesymbolized {
         text: RStr { ptr: text_ptr, size: text_size, capacity: text_capacity },
         spans: RVec { ptr: spans_ptr, size: spans_size, capacity: spans_capacity },
+        traces: RVec { ptr: traces_ptr, size: traces_size, capacity: traces_capacity },
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fe56_simple_desymbolize(p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
+pub extern "C" fn fe56_simple_desymbolize(p_config: *const DesymbolizerConfig, p_dictionary: *const ShadowDictionary, p_arr: *const i64, size: usize) -> RDesymbolized {
+    let config = unsafe { &*p_config };
     let dictionary = unsafe { &*p_dictionary };
     let arr = if p_arr.is_null() {
         &[]
@@ -142,14 +149,16 @@ pub extern "C" fn fe56_simple_desymbolize(p_dictionary: *const ShadowDictionary,
         unsafe { std::slice::from_raw_parts(p_arr, size) }
     };
 
-    let desymbolized = SimpleDesymbolizer.desymbolize(dictionary, arr);
+    let desymbolized = SimpleDesymbolizer.desymbolize(config, dictionary, arr);
 
     let (text_ptr, text_size, text_capacity) = desymbolized.text.into_raw_parts();
     let (spans_ptr, spans_size, spans_capacity) = desymbolized.spans.into_raw_parts();
+    let (traces_ptr, traces_size, traces_capacity) = desymbolized.traces.into_raw_parts();
 
     RDesymbolized {
         text: RStr { ptr: text_ptr, size: text_size, capacity: text_capacity },
         spans: RVec { ptr: spans_ptr, size: spans_size, capacity: spans_capacity },
+        traces: RVec { ptr: traces_ptr, size: traces_size, capacity: traces_capacity },
     }
 }
 
@@ -158,5 +167,6 @@ pub extern "C" fn fe56_rdesymbolized_free(r_desymbolized: RDesymbolized) {
     unsafe {
         std::mem::drop(String::from_raw_parts(r_desymbolized.text.ptr, r_desymbolized.text.size, r_desymbolized.text.capacity));
         std::mem::drop(Vec::from_raw_parts(r_desymbolized.spans.ptr, r_desymbolized.spans.size, r_desymbolized.spans.capacity));
+        std::mem::drop(Vec::from_raw_parts(r_desymbolized.traces.ptr, r_desymbolized.traces.size, r_desymbolized.traces.capacity));
     }
 }

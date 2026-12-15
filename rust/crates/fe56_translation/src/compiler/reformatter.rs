@@ -25,12 +25,13 @@ use super::*;
 pub struct CReformatterDesymbolizer;
 
 impl Desymbolizer for CReformatterDesymbolizer {
-    fn desymbolize(&self, dictionary: &dyn dictionary::Dictionary, input: &[dictionary::SymbolT]) -> Desymbolized {
+    fn desymbolize(&self, config: &DesymbolizerConfig, dictionary: &dyn dictionary::Dictionary, input: &[dictionary::SymbolT]) -> Desymbolized {
         let mut maybe_prev_symbol: Option<dictionary::SymbolT> = None;
         let mut maybe_prev_after: Option<dictionary::SpacingKind> = None;
 
         let mut text = String::new();
         let mut spans = Vec::with_capacity(input.len());
+        let mut traces = Vec::with_capacity(if input.is_empty() { 0 } else { input.len() * 2 - 1 });
 
         for &symbol in input {
             let is_digit = symbol >= 0;
@@ -43,25 +44,36 @@ impl Desymbolizer for CReformatterDesymbolizer {
             };
 
             if let Some(prev_spacing) = maybe_prev_after {
+                let start = text.len();
                 let spacing = prev_spacing.max(format.before);
                 let _ = write!(text, "{}", spacing.as_str());
+                traces.push(DesymbolizerTrace { span: (start..text.len()).into(), kind: DesymbolizerTraceKind::WhitespaceOrEmptySep });
             }
 
             let start = text.len();
-            if is_digit {
+            let kind = if is_digit {
                 let _ = write!(text, "{}", symbol);
+                DesymbolizerTraceKind::Known { id: symbol }
             } else if let Some(entry) = def {
                 let _ = write!(text, "{}", entry.word.as_str());
+                DesymbolizerTraceKind::Known { id: symbol }
             } else {
-                let _ = write!(text, "@{}_UNDEF", symbol);
-            }
-            spans.push((start..text.len()).into());
+                if config.display_bare_id_form {
+                    let _ = write!(text, "|{}", symbol);
+                } else {
+                    let _ = write!(text, "@{}_UNDEF", symbol);
+                }
+                DesymbolizerTraceKind::Unknown { id: symbol }
+            };
+            let span = SymbolizerSpan::from(start..text.len());
+            spans.push(span);
+            traces.push(DesymbolizerTrace { span, kind });
 
             let doubled = format.break_on_double && maybe_prev_symbol.is_some_and(|s| s == symbol);
             maybe_prev_symbol = Some(symbol);
             maybe_prev_after = Some(if doubled { dictionary::SpacingKind::Newline } else { format.after });
         }
 
-        Desymbolized { text, spans }
+        Desymbolized { text, spans, traces }
     }
 }

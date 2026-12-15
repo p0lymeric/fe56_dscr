@@ -437,7 +437,9 @@ QString Dictionary::translateSimple(qint64 signal) {
 
 QString Dictionary::translateSimple(QSpan<const qint64> signalz) {
     // TODO native implementation
-    Fe56RDesymbolized desym = fe56_simple_desymbolize(this->fe56Dictionary, signalz.data(), signalz.size());
+    // TODO make configurable
+    Fe56DesymbolizerConfig config = { true };
+    Fe56RDesymbolized desym = fe56_simple_desymbolize(&config, this->fe56Dictionary, signalz.data(), signalz.size());
     QByteArrayView desymUtf8(desym.text.ptr, desym.text.size);
     QString string = QString::fromUtf8(desymUtf8);
     fe56_rdesymbolized_free(desym);

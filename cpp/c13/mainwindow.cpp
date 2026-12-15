@@ -247,22 +247,24 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
             QMouseEvent *eventMouse = static_cast<QMouseEvent *>(event);
             QPointF documentPosition = eventMouse->pos() + QPointF(browser->horizontalScrollBar()->value(), browser->verticalScrollBar()->value());
             int mousedOverIdx = browser->document()->documentLayout()->hitTest(documentPosition, Qt::HitTestAccuracy::ExactHit);
-            if(mousedOverIdx >= 0) {
+            if(mousedOverIdx >= 0 && eventMouse->button() == Qt::LeftButton) {
                 QTextCursor cur(browser->document());
                 cur.setPosition(mousedOverIdx);
                 // need an inclusive selection otherwise hit detection will be offset leftwards
                 cur.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
                 // qDebug() << cur.charFormat();
                 QTextCharFormat format = cur.charFormat();
+                QVariant callsignProp = format.property(UserTextFormatProperty::Callsign);
                 QVariant idProp = format.property(UserTextFormatProperty::SignalIdqint64);
                 QVariant plotProp = format.property(UserTextFormatProperty::OrbPlot);
                 QVariant musicProp = format.property(UserTextFormatProperty::Music);
-                if(idProp.isValid()) {
-                    // qDebug() << idProp.toLongLong();
+                if(callsignProp.isValid()) {
+                    this->myMusicPlayer.load(DscrCallsign::calcCanonicalLeitmotif(callsignProp.toLongLong()));
+                    this->myMusicPlayer.play();
+                } else if(idProp.isValid()) {
                     if(!this->selectDictionaryEntry(idProp.toLongLong())) {
                         this->ui->addDictionaryId->setText(QString::number(idProp.toLongLong()));
                     }
-                    // this->dictionaryModel.
                 } else if(plotProp.isValid()) {
                     this->ui->glOrPViewer->load53(plotProp.value<DscrSpecialPlot>());
                     this->ui->glOrPViewer->update();
@@ -588,21 +590,32 @@ void MainWindow::pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBr
     }
 
     cur.insertBlock(messageBlockFormat);
-    Fe56RDesymbolized desym = fe56_reformatter_desymbolize(this->core->dictionary.fe56Dictionary, trns.msg.symbols.constData(), trns.msg.symbols.size());
+    // TODO make configurable
+    Fe56DesymbolizerConfig config = { true };
+    Fe56RDesymbolized desym = fe56_reformatter_desymbolize(&config, this->core->dictionary.fe56Dictionary, trns.msg.symbols.constData(), trns.msg.symbols.size());
     QByteArrayView desymUtf8(desym.text.ptr, desym.text.size);
-    uintptr_t prev_end = 0;
-    for(uintptr_t i = 0; i < desym.spans.size; i++) {
-        Fe56SymbolizerSpan_usize span = desym.spans.ptr[i];
-        if(prev_end < span.start) {
-            cur.insertText(QString::fromUtf8(desymUtf8.sliced(prev_end, span.start - prev_end)), messageFormat);
+    for(uintptr_t i = 0; i < desym.traces.size; i++) {
+        Fe56DesymbolizerTrace *trace = &desym.traces.ptr[i];
+        switch(trace->kind.tag) {
+            case Known:
+                messageFormat.setProperty(UserTextFormatProperty::SignalIdqint64, trace->kind.known.id);
+                cur.insertText(QString::fromUtf8(desymUtf8.sliced(trace->span.start, trace->span.end - trace->span.start)), messageFormat);
+                messageFormat.clearProperty(UserTextFormatProperty::SignalIdqint64);
+                break;
+            case Unknown:
+                messageFormat.setProperty(UserTextFormatProperty::SignalIdqint64, trace->kind.unknown.id);
+                messageFormat.setForeground(QBrush(QColor(13, 184, 56), Qt::SolidPattern));
+                messageFormat.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+                cur.insertText(QString::fromUtf8(desymUtf8.sliced(trace->span.start, trace->span.end - trace->span.start)), messageFormat);
+                messageFormat.clearForeground();
+                messageFormat.setUnderlineStyle(QTextCharFormat::NoUnderline);
+                messageFormat.clearProperty(UserTextFormatProperty::SignalIdqint64);
+                break;
+            case WhitespaceOrEmptySep:
+                // should work with empty strings
+                cur.insertText(QString::fromUtf8(desymUtf8.sliced(trace->span.start, trace->span.end - trace->span.start)), messageFormat);
+                break;
         }
-        messageFormat.setProperty(UserTextFormatProperty::SignalIdqint64, trns.msg.symbols[i]);
-        cur.insertText(QString::fromUtf8(desymUtf8.sliced(span.start, span.end - span.start)), messageFormat);
-        messageFormat.clearProperty(UserTextFormatProperty::SignalIdqint64);
-        prev_end = span.end;
-    }
-    if(prev_end < static_cast<uintptr_t>(desymUtf8.size())) {
-        cur.insertText(QString::fromUtf8(desymUtf8.sliced(prev_end, desymUtf8.size() - prev_end)), messageFormat);
     }
     fe56_rdesymbolized_free(desym);
     cur.endEditBlock();

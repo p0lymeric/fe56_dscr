@@ -100,12 +100,34 @@ pub trait Symbolizer {
     fn symbolize(&self, config: &SymbolizerConfig, dictionary: &dyn dictionary::Dictionary, input: &str) -> Symbolized;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub enum DesymbolizerTraceKind {
+    Known { id: dictionary::SymbolT },
+    Unknown { id: dictionary::SymbolT },
+    WhitespaceOrEmptySep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct DesymbolizerTrace {
+    pub span: SymbolizerSpan<usize>,
+    pub kind: DesymbolizerTraceKind,
+}
+
+#[derive(Debug, Clone, Copy)]
+#[repr(C)]
+pub struct DesymbolizerConfig {
+    pub display_bare_id_form: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Desymbolized {
     pub text: String,
     pub spans: Vec<SymbolizerSpan<usize>>,
+    pub traces: Vec<DesymbolizerTrace>,
 }
 
 pub trait Desymbolizer {
-    fn desymbolize(&self, dictionary: &dyn dictionary::Dictionary, input: &[dictionary::SymbolT]) -> Desymbolized;
+    fn desymbolize(&self, config: &DesymbolizerConfig, dictionary: &dyn dictionary::Dictionary, input: &[dictionary::SymbolT]) -> Desymbolized;
 }
