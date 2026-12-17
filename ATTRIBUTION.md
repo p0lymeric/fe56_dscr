@@ -15,11 +15,23 @@ This repository gratefully includes materials from the following works.
   * SIL Open Font License 1.1
   * https://fonts.google.com/specimen/B612+Mono
 
+* JSON for Modern C++
+  * `cpp/c13/third_party/json`
+  * `Copyright (c) 2013-2026 Niels Lohmann`
+  * MIT License
+  * https://github.com/nlohmann/json/blob/develop/LICENSE.MIT
+
 * miniaudio
   * `cpp/c13/third_party/miniaudio`
   * `David Reid - mackron@gmail.com`
   * Public Domain OR MIT No Attribution
   * https://github.com/mackron/miniaudio/blob/master/LICENSE
+
+* SQLite
+  * `cpp/c13/third_party/sqlite`
+  * `The author disclaims copyright to this source code.`
+  * Public Domain
+  * https://sqlite.org/copyright.html
 
 * Unicode Character Database
   * `rust/crates/fe56_ucd_sys/third_party/ucd`
