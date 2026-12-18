@@ -6,84 +6,83 @@ Settings::Settings(QObject *parent) : QObject{parent} {
 bool Settings::init(Database *pDb) {
     this->db = pDb;
 
-    if(auto stmt = this->db->prepareStatement(R"(
+    if(this->prepGetSetting = this->db->prepareStatement(R"(
         SELECT val
         FROM user_settings
         WHERE key=:key
-    )"); stmt.has_value()) {
-        this->prepGetSetting = std::move(*stmt);
-    } else {
+    )"); this->prepGetSetting == nullptr) {
         return false;
     }
 
-    if(auto stmt = this->db->prepareStatement(R"(
+    if(this->prepUpsertSetting = this->db->prepareStatement(R"(
         INSERT OR REPLACE INTO user_settings(key, val)
         VALUES(:key, :val)
-    )"); stmt.has_value()) {
-        this->prepUpsertSetting = std::move(*stmt);
-    } else {
+    )"); this->prepUpsertSetting == nullptr) {
         return false;
     }
 
-    if(auto stmt = this->db->prepareStatement(R"(
+    if(this->prepTestAndUpdateMetaFlag = this->db->prepareStatement(R"(
         INSERT INTO meta_completion_flags(key, revision)
         VALUES(:key, :revision)
         ON CONFLICT(key) DO UPDATE
             SET revision=:revision
             WHERE revision != :revision
         RETURNING key
-    )"); stmt.has_value()) {
-        this->prepTestAndUpdateMetaFlag = std::move(*stmt);
-    } else {
+    )"); this->prepTestAndUpdateMetaFlag == nullptr) {
         return false;
     }
 
     return true;
 }
 
-QVariant Settings::get(const QString &key) {
-    this->prepGetSetting.bindValue(":key", key);
-    if(!this->prepGetSetting.exec() || !this->prepGetSetting.next()) {
-        this->prepGetSetting.finish();
-        return QVariant();
-    }
-    QVariant val = this->prepGetSetting.value(0);
-    this->prepGetSetting.finish();
+std::optional<SqliteConnWrapper::SqliteReturnDT> Settings::get(const QString &key) {
+    SqliteConnWrapper &conn = this->db->getConn();
+    std::optional<SqliteConnWrapper::SqliteReturnDT> val;
+    conn.exec(this->prepGetSetting, { { ":key", key } }, [&val](sqlite3_stmt *stmt) -> bool {
+        val = SqliteConnWrapper::column_any(stmt, 0);
+        return false;
+    });
     return val;
 }
 
-QVariant Settings::get(const QString &key, const QVariant &default_) {
-    QVariant result = this->get(key);
-    if(!result.isValid()) {
-        return default_;
-    } else {
-        return result;
-    }
+SqliteConnWrapper::SqliteReturnDT Settings::get(const QString &key, const SqliteConnWrapper::SqliteReturnDT &default_) {
+    return this->get(key).value_or(default_);
 }
 
-bool Settings::upsert(const QString &key, const QVariant &val) {
-    this->prepUpsertSetting.bindValue(":key", key);
-    this->prepUpsertSetting.bindValue(":val", val);
-    if(!this->prepUpsertSetting.exec()) {
-        this->prepUpsertSetting.finish();
-        return false;
+qint64 Settings::getInt64(const QString &key, qint64 default_) {
+    auto maybeVal = this->get(key, default_);
+    if(auto val = std::get_if<int64_t>(&maybeVal); val != nullptr) {
+        return *val;
     }
-    this->prepUpsertSetting.finish();
-    return true;
+    return default_;
+}
+
+QString Settings::getQString(const QString &key, const QString &default_) {
+    auto maybeVal = this->get(key, default_);
+    if(auto val = std::get_if<QString>(&maybeVal); val != nullptr) {
+        return *val;
+    }
+    return default_;
+}
+
+bool Settings::upsert(const QString &key, const SqliteConnWrapper::SqliteBindingDT &val) {
+    return this->db->getConn().exec(this->prepUpsertSetting, {
+        { ":key", key },
+        { ":val", val },
+    });
 }
 
 std::optional<bool> Settings::testAndUpdateMetaFlag(const QString &key, qint64 revision) {
     // NB start revisions at 1 to align general sqlite indexing convention
-    this->prepTestAndUpdateMetaFlag.bindValue(":key", key);
-    this->prepTestAndUpdateMetaFlag.bindValue(":revision", revision);
-    if(!this->prepTestAndUpdateMetaFlag.exec()) {
-        this->prepTestAndUpdateMetaFlag.finish();
+    bool alreadyUpdated = true;
+    if(!this->db->getConn().exec(this->prepTestAndUpdateMetaFlag, {
+        { ":key", key },
+        { ":revision", revision },
+    }, [&alreadyUpdated](sqlite3_stmt *) -> bool {
+        alreadyUpdated = false;
+        return false;
+    })) {
         return std::nullopt;
     }
-    if(!this->prepTestAndUpdateMetaFlag.next()) {
-        this->prepTestAndUpdateMetaFlag.finish();
-        return true;
-    }
-    this->prepTestAndUpdateMetaFlag.finish();
-    return false;
+    return alreadyUpdated;
 }

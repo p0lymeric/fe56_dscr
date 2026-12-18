@@ -30,14 +30,15 @@ signals:
 private:
     std::optional<qint64> getOrInsertServer(const QUrl &url);
     std::optional<qint64> insertAndGetSession(qint64 serverId, const QDateTime &time);
-    std::optional<qint64> insertWsMessageAndGetId(qint64 sessionId, const QDateTime &time, int direction, int kind, const QVariant &data);
+    std::optional<qint64> insertWsMessageAndGetId(qint64 sessionId, const QDateTime &time, int direction, int kind, const QString &data);
+    std::optional<qint64> insertWsMessageAndGetId(qint64 sessionId, const QDateTime &time, int direction, int kind, const QByteArray &data);
 
     Database *db;
     Settings *settings;
 
-    QSqlQuery prepGetOrInsertServer;
-    QSqlQuery prepInsertAndGetSession;
-    QSqlQuery prepInsertWsMessageAndGetId;
+    PreparedSqliteStmt prepGetOrInsertServer;
+    PreparedSqliteStmt prepInsertAndGetSession;
+    PreparedSqliteStmt prepInsertWsMessageAndGetId;
 
     std::optional<qint64> currSessionId;
 };

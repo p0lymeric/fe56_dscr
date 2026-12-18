@@ -4,18 +4,21 @@
 
 #include <optional>
 #include <QObject>
-#include <QVariant>
 
 class Settings : public QObject {
     Q_OBJECT
+
 public:
     explicit Settings(QObject *parent = nullptr);
 
     bool init(Database *pDb);
 
-    QVariant get(const QString &key);
-    QVariant get(const QString &key, const QVariant &default_);
-    bool upsert(const QString &key, const QVariant &val);
+    std::optional<SqliteConnWrapper::SqliteReturnDT> get(const QString &key);
+    SqliteConnWrapper::SqliteReturnDT get(const QString &key, const SqliteConnWrapper::SqliteReturnDT &default_);
+    qint64 getInt64(const QString &key, qint64 default_);
+    QString getQString(const QString &key, const QString &default_);
+
+    bool upsert(const QString &key, const SqliteConnWrapper::SqliteBindingDT &val);
 
     std::optional<bool> testAndUpdateMetaFlag(const QString &key, qint64 revision);
 
@@ -24,8 +27,8 @@ signals:
 private:
     Database *db;
 
-    QSqlQuery prepGetSetting;
-    QSqlQuery prepUpsertSetting;
+    PreparedSqliteStmt prepGetSetting;
+    PreparedSqliteStmt prepUpsertSetting;
 
-    QSqlQuery prepTestAndUpdateMetaFlag;
+    PreparedSqliteStmt prepTestAndUpdateMetaFlag;
 };

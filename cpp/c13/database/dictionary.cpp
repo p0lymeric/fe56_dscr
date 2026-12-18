@@ -1,5 +1,4 @@
 #include "database/dictionary.h"
-#include "fe56.h"
 
 Dictionary::Dictionary(QObject *parent) : QObject{parent} {
     this->fe56Dictionary = fe56_dictionary_new();
@@ -13,7 +12,7 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
     this->db = pDb;
     this->settings = pSettings;
 
-    if(auto stmt = this->db->prepareStatement(R"(
+    if(this->prepUpsertDictionary = this->db->prepareStatement(R"(
         INSERT INTO user_dictionary(signal, archived, descr, fmt_before, fmt_after, fmt_break_on_double)
         VALUES(:signal, 0, :descr, :fmt_before, :fmt_after, :fmt_break_on_double)
         ON CONFLICT(signal)
@@ -23,12 +22,10 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
             fmt_before=:fmt_before,
             fmt_after=:fmt_after,
             fmt_break_on_double=:fmt_break_on_double
-    )"); stmt.has_value()) {
-        this->prepUpsertDictionary = std::move(*stmt);
-    } else {
+    )"); this->prepUpsertDictionary == nullptr) {
         return false;
     }
-    if(auto stmt = this->db->prepareStatement(R"(
+    if(this->prepInsertIfDifferentTranslation = this->db->prepareStatement(R"(
         INSERT INTO user_translations(signal, revision, mtime_posix_ms, word)
         SELECT :signal, COALESCE(MAX(revision), 0) + 1, :mtime, :word
         FROM user_translations
@@ -40,15 +37,14 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
             ORDER BY revision DESC
             LIMIT 1
         ) IS NOT :word
-    )"); stmt.has_value()) {
-        this->prepInsertIfDifferentTranslation = std::move(*stmt);
-    } else {
+    )"); this->prepInsertIfDifferentTranslation == nullptr) {
         return false;
     }
 
-    QSqlQuery query(this->db->getConn());
+    SqliteConnWrapper &conn = this->db->getConn();
+
     // LEFT JOIN to include dictionary entries without translations
-    if(!query.exec(R"(
+    if(!conn.exec(R"(
         SELECT d.signal, t.word, d.fmt_before, d.fmt_after, d.fmt_break_on_double, d.descr, t.revision, t.mtime_posix_ms
         FROM user_dictionary AS d
         LEFT JOIN user_translations AS t
@@ -60,19 +56,16 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
         )
         WHERE d.archived=0
         ORDER BY d.signal DESC
-    )")) {
-        return false;
-    }
-    while(query.next()) {
-        qint64 id = query.value(0).toLongLong();
-        const QString word = query.value(1).toString();
-        int fmtBefore = query.value(2).toInt();
-        int fmtAfter = query.value(3).toInt();
-        int breakOnDouble = query.value(4).toInt();
-        const QString desc = query.value(5).toString();
+    )", {}, [this, &conn](sqlite3_stmt *stmt) -> bool {
+        qint64 id = sqlite3_column_int64(stmt, 0);
+        const QString word = conn.column_qstring(stmt, 1);
+        int fmtBefore = sqlite3_column_int(stmt, 2);
+        int fmtAfter = sqlite3_column_int(stmt, 3);
+        int breakOnDouble = sqlite3_column_int(stmt, 4);
+        const QString desc = conn.column_qstring(stmt, 5);
         // Take advantage of the fact that a nonexistent translation will be revision 0
-        qint64 revision = query.value(6).toLongLong();
-        qint64 mtimePosixMs = query.value(7).toLongLong();
+        qint64 revision = sqlite3_column_int64(stmt, 6);
+        qint64 mtimePosixMs = sqlite3_column_int64(stmt, 7);
 
         // Add to Fe56 dictionary
         if(revision > 0) {
@@ -97,13 +90,16 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
             QDateTime::fromMSecsSinceEpoch(mtimePosixMs),
             word
         });
+
+        return true;
+    })) {
+        return false;
     }
-    query.finish();
 
     // Read global formatting rules from settings
     fe56_dictionary_set_global_format(this->fe56Dictionary, Fe56Formatting {
-        static_cast<Fe56SpacingKind>(pSettings->get("dictionary.beforeUserDefaultMode", Fe56SpacingKind::Space).toInt()),
-        static_cast<Fe56SpacingKind>(pSettings->get("dictionary.afterUserDefaultMode", Fe56SpacingKind::Newline).toInt()),
+        static_cast<Fe56SpacingKind>(pSettings->getInt64("dictionary.beforeUserDefaultMode", Fe56SpacingKind::Space)),
+        static_cast<Fe56SpacingKind>(pSettings->getInt64("dictionary.afterUserDefaultMode", Fe56SpacingKind::Newline)),
         false,
     });
 
@@ -144,10 +140,10 @@ bool Dictionary::relink(qint64 signal, qint64 signalTo) {
 
     // SQL
     if(!this->db->scopedTransaction([&](Database &db) {
-        QSqlQuery query(db.getConn());
+        SqliteConnWrapper &conn = db.getConn();
 
         // TODO this will fail if the destination is archived
-        if(!this->db->oneshotStatement(R"(
+        if(!conn.exec(R"(
             INSERT INTO user_dictionary(signal, archived, descr, fmt_before, fmt_after, fmt_break_on_double)
             SELECT :to, archived, descr, fmt_before, fmt_after, fmt_break_on_double
             FROM user_dictionary
@@ -155,27 +151,27 @@ bool Dictionary::relink(qint64 signal, qint64 signalTo) {
         )", {
             {":from", signal},
             {":to", signalTo},
-        }).has_value()) {
+        })) {
             return false;
         }
 
-        if(!this->db->oneshotStatement(R"(
+        if(!conn.exec(R"(
             UPDATE user_translations
             SET signal=:to
             WHERE signal=:from
         )", {
             {":from", signal},
             {":to", signalTo},
-        }).has_value()) {
+        })) {
             return false;
         }
 
-        if(!this->db->oneshotStatement(R"(
+        if(!conn.exec(R"(
             DELETE FROM user_dictionary
             WHERE signal=:from
         )", {
             {":from", signal},
-        }).has_value()) {
+        })) {
             return false;
         }
 
@@ -238,7 +234,8 @@ bool Dictionary::rename(qint64 signal, const QString &word) {
     this->lastEditedSignal = signal;
 
     // SQL
-    if(!this->db->oneshotStatement(R"(
+    SqliteConnWrapper &conn = this->db->getConn();
+    if(!conn.exec(R"(
         INSERT INTO user_translations(signal, revision, mtime_posix_ms, word)
         VALUES(:signal, :revision, :mtime, :word)
         ON CONFLICT(signal, revision)
@@ -250,7 +247,7 @@ bool Dictionary::rename(qint64 signal, const QString &word) {
         {":revision", newRevision},
         {":mtime", newTime.toMSecsSinceEpoch()},
         {":word", word},
-    }).has_value()) {
+    })) {
         return false;
     }
 
@@ -283,8 +280,8 @@ bool Dictionary::add(qint64 signal) {
     Definition def = Definition {
         signal,
         "??? ADD NOTES HERE ???",
-        static_cast<Spacing>(this->settings->get("dictionary.beforeUserDefaultMode", static_cast<int>(Spacing::Space)).toInt()),
-        static_cast<Spacing>(this->settings->get("dictionary.afterUserDefaultMode", static_cast<int>(Spacing::Newline)).toInt()),
+        static_cast<Spacing>(this->settings->getInt64("dictionary.beforeUserDefaultMode", static_cast<qint64>(Spacing::Space))),
+        static_cast<Spacing>(this->settings->getInt64("dictionary.afterUserDefaultMode", static_cast<qint64>(Spacing::Newline))),
         false,
         0,
         QDateTime::fromMSecsSinceEpoch(0),
@@ -293,61 +290,62 @@ bool Dictionary::add(qint64 signal) {
 
     // SQL
     if(!this->db->scopedTransaction([&](Database &db) {
+        SqliteConnWrapper &conn = db.getConn();
         // Try to get an existing signal
-        if(auto stmtD = db.oneshotStatement(R"(
+        bool signalExists = false;
+        if(!conn.exec(R"(
             UPDATE user_dictionary
             SET archived=0
             WHERE signal=:signal AND archived=1
             RETURNING descr, fmt_before, fmt_after, fmt_break_on_double
         )", {
             {":signal", signal},
-        }); stmtD.has_value()) {
-            if(stmtD->next()) {
-                def.desc = stmtD->value(0).toString();
-                def.formatBefore = static_cast<Spacing>(stmtD->value(1).toInt());
-                def.formatAfter = static_cast<Spacing>(stmtD->value(2).toInt());
-                def.breakOnDouble = stmtD->value(3).toBool();
-                if(auto stmtT = db.oneshotStatement(R"(
-                    SELECT revision, mtime_posix_ms, word
-                    FROM user_translations
-                    WHERE signal=:signal
-                    ORDER BY revision DESC
-                    LIMIT 1
-                )", {
-                    {":signal", signal},
-                }); stmtT.has_value()) {
-                    if(stmtT->next()) {
-                        def.revision = stmtT->value(0).toLongLong();
-                        def.mtime = QDateTime::fromMSecsSinceEpoch(stmtT->value(1).toLongLong());
-                        def.word = stmtT->value(2).toString();
-                    }
-                } else {
-                    return false;
-                }
-                return true;
-            }
-            // fall through to insertion step
-        } else {
-            // abort due to SQL error
+        }, [&](sqlite3_stmt *stmt) -> bool {
+            def.desc = conn.column_qstring(stmt, 0);
+            def.formatBefore = static_cast<Spacing>(sqlite3_column_int(stmt, 1));
+            def.formatAfter = static_cast<Spacing>(sqlite3_column_int(stmt, 2));
+            def.breakOnDouble = sqlite3_column_int(stmt, 3);
+            signalExists = true;
+            return false;
+        })) {
             return false;
         }
 
-        // Insert a new signal
-        if(auto stmt = db.oneshotStatement(R"(
-            INSERT INTO user_dictionary(signal, archived, descr, fmt_before, fmt_after, fmt_break_on_double)
-            VALUES(:signal, 0, :descr, :fmt_before, :fmt_after, :fmt_break_on_double)
-        )", {
-            {":signal", signal},
-            {":descr", def.desc},
-            {":fmt_before", static_cast<int>(def.formatBefore)},
-            {":fmt_after", static_cast<int>(def.formatAfter)},
-            {":fmt_break_on_double", def.breakOnDouble ? 1 : 0},
-        }); stmt.has_value()) {
-            return true;
+        if(signalExists) {
+            if(!conn.exec(R"(
+                SELECT revision, mtime_posix_ms, word
+                FROM user_translations
+                WHERE signal=:signal
+                ORDER BY revision DESC
+                LIMIT 1
+            )", {
+                {":signal", signal},
+            }, [&](sqlite3_stmt *stmt) -> bool {
+                def.revision = sqlite3_column_int64(stmt, 0);
+                def.mtime = QDateTime::fromMSecsSinceEpoch(sqlite3_column_int64(stmt, 1));
+                def.word = SqliteConnWrapper::column_qstring(stmt, 2);
+                return false;
+            })) {
+                return false;
+            }
         } else {
-            // abort due to SQL error
-            return false;
+            // Insert a new signal
+            if(!conn.exec(R"(
+                INSERT INTO user_dictionary(signal, archived, descr, fmt_before, fmt_after, fmt_break_on_double)
+                VALUES(:signal, 0, :descr, :fmt_before, :fmt_after, :fmt_break_on_double)
+            )", {
+                {":signal", signal},
+                {":descr", def.desc},
+                {":fmt_before", static_cast<int>(def.formatBefore)},
+                {":fmt_after", static_cast<int>(def.formatAfter)},
+                {":fmt_break_on_double", def.breakOnDouble ? 1 : 0},
+            })) {
+                // abort due to SQL error
+                return false;
+            }
         }
+
+        return true;
     })) {
         // return from function due to abort in lambda
         return false;
@@ -397,7 +395,8 @@ bool Dictionary::reannotate(qint64 signal, const QString &descr, int fmtBefore, 
     }
 
     // SQL
-    if(!this->db->oneshotStatement(R"(
+    SqliteConnWrapper &conn = this->db->getConn();
+    if(!conn.exec(R"(
         UPDATE user_dictionary
         SET descr=:descr, fmt_before=:fmt_before, fmt_after=:fmt_after, fmt_break_on_double=:fmt_break_on_double
         WHERE signal=:signal
@@ -407,7 +406,7 @@ bool Dictionary::reannotate(qint64 signal, const QString &descr, int fmtBefore, 
         {":fmt_before", fmtBefore},
         {":fmt_after", fmtAfter},
         {":fmt_break_on_double", breakOnDouble ? 1 : 0},
-    }).has_value()) {
+    })) {
         return false;
     }
 
@@ -447,25 +446,19 @@ QString Dictionary::translateSimple(QSpan<const qint64> signalz) {
 }
 
 bool Dictionary::upsertDictionary(qint64 signal, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble) {
-    this->prepUpsertDictionary.bindValue(":signal", signal);
-    this->prepUpsertDictionary.bindValue(":descr", descr);
-    this->prepUpsertDictionary.bindValue(":fmt_before", fmtBefore);
-    this->prepUpsertDictionary.bindValue(":fmt_after", fmtAfter);
-    this->prepUpsertDictionary.bindValue(":fmt_break_on_double", breakOnDouble ? 1 : 0);
-    if(!this->prepUpsertDictionary.exec()) {
-        this->prepUpsertDictionary.finish();
-        return false;
-    }
-    return true;
+    return this->db->getConn().exec(this->prepUpsertDictionary, {
+        { ":signal", signal },
+        { ":descr", descr },
+        { ":fmt_before", fmtBefore },
+        { ":fmt_after", fmtAfter },
+        { ":fmt_break_on_double", breakOnDouble ? 1 : 0 },
+    });
 }
 
 bool Dictionary::insertTranslationIfDifferent(qint64 signal, const QDateTime &time, const QString &word) {
-    this->prepInsertIfDifferentTranslation.bindValue(":signal", signal);
-    this->prepInsertIfDifferentTranslation.bindValue(":mtime", time.toMSecsSinceEpoch());
-    this->prepInsertIfDifferentTranslation.bindValue(":word", word);
-    if(!this->prepInsertIfDifferentTranslation.exec()) {
-        this->prepInsertIfDifferentTranslation.finish();
-        return false;
-    }
-    return true;
+    return this->db->getConn().exec(this->prepInsertIfDifferentTranslation, {
+        { ":signal", signal },
+        { ":mtime", time.toMSecsSinceEpoch() },
+        { ":word", word },
+    });
 }

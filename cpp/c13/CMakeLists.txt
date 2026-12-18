@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.19)
 project(c13 LANGUAGES C CXX)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets WebSockets Sql OpenGLWidgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets WebSockets OpenGLWidgets)
 
 # enable use of qrc resource files
 set(CMAKE_AUTORCC ON)
@@ -24,8 +24,9 @@ qt_add_executable(c13
     database/database.h database/database.cpp
     database/dictionary.h database/dictionary.cpp
     database/settings.h database/settings.cpp
-    database/wsmessagelog.h database/wsmessagelog.cpp
+    database/sqlite3wrap.h database/sqlite3wrap.cpp
     database/transmissionprocessor.h database/transmissionprocessor.cpp
+    database/wsmessagelog.h database/wsmessagelog.cpp
 
     models/dictionarytablemodel.h models/dictionarytablemodel.cpp
     models/dictionarytablefilterproxymodel.h models/dictionarytablefilterproxymodel.cpp
@@ -38,6 +39,7 @@ qt_add_executable(c13
     widgets/mamusicplayer.h widgets/mamusicplayer.cpp
 
     third_party/miniaudio/miniaudio.c
+    third_party/sqlite/sqlite3.c
 
 )
 
@@ -46,7 +48,6 @@ target_link_libraries(c13
         Qt::Core
         Qt::Widgets
         Qt::WebSockets
-        Qt::Sql
         Qt::OpenGLWidgets
 )
 
@@ -54,6 +55,7 @@ target_include_directories(c13
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniaudio
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite
 )
 
 # TODO probably port symbolizer to C++

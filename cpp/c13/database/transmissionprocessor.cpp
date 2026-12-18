@@ -4,7 +4,20 @@
 #include <algorithm>
 #include <optional>
 #include <QDebug>
-#include <QSqlError>
+#include <variant>
+
+static std::optional<DscrMessage> decodeMsg(int kind, const SqliteConnWrapper::SqliteReturnDT &msg) {
+    if(auto text = std::get_if<QString>(&msg); text != nullptr) {
+        if(kind == 0) {
+            return DscrMessage::decodeWsMessage(*text);
+        }
+    } else if(auto bits = std::get_if<QByteArray>(&msg); bits != nullptr) {
+        if(kind == 1) {
+            return DscrMessage::decodePacked(*bits);
+        }
+    }
+    return std::nullopt;
+}
 
 TransmissionProcessor::TransmissionProcessor(QObject *parent) : QObject{parent} {
 }
@@ -13,19 +26,15 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
     this->db = pDb;
     this->settings = pSettings;
 
-    if(auto stmt = this->db->prepareStatement(R"(
+    if(this->prepInsertIntoMemoTransmissions = this->db->prepareStatement(R"(
         INSERT INTO memo_transmissions(wsmessage_id, callsign, seq, enc_key, origin, duplicate)
         VALUES(:wsmessage_id, :callsign, :seq, :enc_key, :origin, :duplicate)
-    )"); stmt.has_value()) {
-        this->prepInsertIntoMemoTransmissions = std::move(*stmt);
-    } else {
+    )"); this->prepInsertIntoMemoTransmissions == nullptr) {
         return false;
     }
-    if(auto stmt = this->db->prepareStatement(R"(
+    if(this->prepMarkMFromMeMatched = this->db->prepareStatement(R"(
         UPDATE memo_transmissions SET origin=3 WHERE wsmessage_id=:wsmessage_id
-    )"); stmt.has_value()) {
-        this->prepMarkMFromMeMatched = std::move(*stmt);
-    } else {
+    )"); this->prepMarkMFromMeMatched == nullptr) {
         return false;
     }
 
@@ -34,31 +43,23 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
         if(auto flag = pSettings->testAndUpdateMetaFlag("transmissionProcessor.regenerateMemoTransmissions", META_FLAG_REVISION); flag.has_value()) {
             if(!*flag) {
                 qInfo() << "Executing transmissionProcessor.regenerateMemoTransmissions task";
-                auto truncate = db.prepareStatement(R"(
+                PreparedSqliteStmt truncate = db.prepareStatement(R"(
                     DELETE FROM memo_transmissions
                 )"); // scary!
 
-                auto select = db.prepareStatement(R"(
+                PreparedSqliteStmt select = db.prepareStatement(R"(
                     SELECT id, session_id, direction, kind, msg
                     FROM log_wsmessages
                     ORDER BY id
                 )");
 
-                if(!truncate.has_value() || !select.has_value()) {
+                if(truncate == nullptr || select == nullptr) {
                     return false;
                 }
 
-                if(!truncate->exec()) {
-                    return false;
-                }
+                SqliteConnWrapper &conn = this->db->getConn();
 
-                select->setForwardOnly(true);
-                if(!select->exec()) {
-                    return false;
-                }
-                if(select->lastError().isValid()) {
-                    // "Note: To make sure the forward-only query completed successfully, the application should check lastError()
-                    // for an error not only after executing the query, but also after navigating the query results."
+                if(!conn.exec(truncate)) {
                     return false;
                 }
 
@@ -74,12 +75,14 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
                 bool isDuplicate;
                 std::optional<qint64> matchedTxId;
 
-                while(select->next()) {
-                    qint64 id = select->value(0).toLongLong();
-                    qint64 sessionId = select->value(1).toLongLong();
-                    TransmissionProcessorDirection direction = static_cast<TransmissionProcessorDirection>(select->value(2).toInt());
-                    int kind = select->value(3).toInt();
-                    QVariant dbMsg = select->value(4);
+                bool failed = false;
+
+                if(!conn.exec(select, {}, [&](sqlite3_stmt *stmt) -> bool {
+                    qint64 id = sqlite3_column_int64(stmt, 0);
+                    qint64 sessionId = sqlite3_column_int64(stmt, 1);
+                    TransmissionProcessorDirection direction = static_cast<TransmissionProcessorDirection>(sqlite3_column_int(stmt, 2));
+                    int kind = sqlite3_column_int(stmt, 3);
+                    SqliteConnWrapper::SqliteReturnDT dbMsg = conn.column_any(stmt, 4);
                     if(!lastSessionId.has_value() || sessionId != *lastSessionId) {
                         lastSessionId = sessionId;
                         desiredCallsign = std::nullopt;
@@ -87,7 +90,7 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
                         rxDeduplicationActive = true;
                         txUnmatchedBuffer.clear();
                     }
-                    auto msg = DscrMessage::decode(kind, dbMsg);
+                    std::optional<DscrMessage> msg = decodeMsg(kind, dbMsg);
                     if(msg.has_value() && !processMessage(
                         desiredCallsign,
                         actualCallsign,
@@ -101,10 +104,15 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
                         isDuplicate,
                         matchedTxId
                     )) {
+                        failed = true;
                         return false;
                     }
+                    return true;
+                })) {
+                    return false;
                 }
-                if(select->lastError().isValid()) {
+
+                if(failed) {
                     return false;
                 }
             }
@@ -154,37 +162,38 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
         LIMIT :limit
     )").arg(encKeyWhereClause));
 
-    if(!select.has_value()) {
-        return results;
+    if(select == nullptr) {
+        return QVector<DscrTransmissionDbLinked>();
     }
 
-    select->setForwardOnly(true);
+    SqliteConnWrapper &conn = this->db->getConn();
+
     if(encKeySelect.showKeyed) {
-        select->bindValue(":enc_key", encKeySelect.encKey);
-    }
-    select->bindValue(":ws_message_id_before", wsMessageIdBefore);
-    select->bindValue(":limit", limit);
-    if(!select->exec()) {
-        return results;
-    }
-    if(select->lastError().isValid()) {
-        // "Note: To make sure the forward-only query completed successfully, the application should check lastError()
-        // for an error not only after executing the query, but also after navigating the query results."
-        return results;
-    }
-
-    while(select->next()) {
-        qint64 msgId = select->value(0).toLongLong();
-        QDateTime time = QDateTime::fromMSecsSinceEpoch(select->value(1).toLongLong());
-        qint64 callsign = select->value(2).toLongLong();
-        QVariant encKey = select->value(3);
-        TransmissionProcessorOrigin origin = static_cast<TransmissionProcessorOrigin>(select->value(4).toInt());
-        int kind = select->value(5).toInt();
-        QVariant msg = select->value(6);
-        auto dMsg = DscrMessage::decode(kind, msg);
-        if(!dMsg.has_value()) {
+        if(!conn.bind(select, {
+            { ":enc_key", encKeySelect.encKey }
+        }, false)) {
             return QVector<DscrTransmissionDbLinked>();
         }
+    }
+
+    bool failed = false;
+    if(!conn.exec(select, {
+        { ":ws_message_id_before", wsMessageIdBefore },
+        { ":limit", limit },
+    }, [&failed, &results](sqlite3_stmt *stmt) -> bool {
+        qint64 msgId = sqlite3_column_int64(stmt, 0);
+        QDateTime time = QDateTime::fromMSecsSinceEpoch(sqlite3_column_int64(stmt, 1));
+        qint64 callsign = sqlite3_column_int64(stmt, 2);
+        SqliteConnWrapper::SqliteReturnDT encKey = SqliteConnWrapper::column_any(stmt, 3);
+        TransmissionProcessorOrigin origin = static_cast<TransmissionProcessorOrigin>(sqlite3_column_int(stmt, 4));
+        int kind = sqlite3_column_int(stmt, 5);
+        SqliteConnWrapper::SqliteReturnDT msg = SqliteConnWrapper::column_any(stmt, 6);
+        std::optional<DscrMessage> dMsg = decodeMsg(kind, msg);
+        if(!dMsg.has_value()) {
+            failed = true;
+            return false;
+        }
+
         std::optional<DscrTransmission> trns;
         switch(origin) {
             case TransmissionProcessorOrigin::RFromOther:
@@ -198,19 +207,28 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
                 break;
         }
         if(!trns.has_value()) {
-            return QVector<DscrTransmissionDbLinked>();
+            failed = true;
+            return false;
         }
+
+        qint64 *pEncKey = std::get_if<qint64>(&encKey);
         results.append(DscrTransmissionDbLinked {
             time,
             msgId,
-            encKey.isNull() ? std::nullopt : std::optional<qint64>(encKey.toLongLong()),
+            pEncKey == nullptr ? std::nullopt : std::optional<qint64>(*pEncKey),
             *trns,
             DscrSpecialSequence::findAll(trns->symbols)
         });
-    }
-    if(select->lastError().isValid()) {
+
+        return true;
+    })) {
         return QVector<DscrTransmissionDbLinked>();
     }
+
+    if(failed) {
+        return QVector<DscrTransmissionDbLinked>();
+    }
+
     std::reverse(results.begin(), results.end());
     return results;
 }
@@ -228,37 +246,39 @@ QVector<DscrTransmission> TransmissionProcessor::getDbRxTransmissions(int limit)
         LIMIT :limit
     )");
 
-    if(!select.has_value()) {
-        return results;
+    if(select == nullptr) {
+        return QVector<DscrTransmission>();
     }
 
-    select->setForwardOnly(true);
-    select->bindValue(":limit", limit);
-    if(!select->exec()) {
-        return results;
-    }
-    if(select->lastError().isValid()) {
-        // "Note: To make sure the forward-only query completed successfully, the application should check lastError()
-        // for an error not only after executing the query, but also after navigating the query results."
-        return results;
-    }
+    SqliteConnWrapper &conn = this->db->getConn();
 
-    while(select->next()) {
-        int kind = select->value(0).toInt();
-        QVariant msg = select->value(1);
-        auto dMsg = DscrMessage::decode(kind, msg);
+    bool failed = false;
+    if(!conn.exec(select, {
+        { ":limit", limit },
+    }, [&failed, &results](sqlite3_stmt *stmt) -> bool {
+        int kind = sqlite3_column_int(stmt, 0);
+        SqliteConnWrapper::SqliteReturnDT msg = SqliteConnWrapper::column_any(stmt, 1);
+        std::optional<DscrMessage> dMsg = decodeMsg(kind, msg);
         if(!dMsg.has_value()) {
-            return QVector<DscrTransmission>();
+            failed = true;
+            return false;
         }
         auto trns = DscrTransmission::fromDscrRMessage(*dMsg);
         if(!trns.has_value()) {
-            return QVector<DscrTransmission>();
+            failed = true;
+            return false;
         }
         results.append(*trns);
-    }
-    if(select->lastError().isValid()) {
+
+        return true;
+    })) {
         return QVector<DscrTransmission>();
     }
+
+    if(failed) {
+        return QVector<DscrTransmission>();
+    }
+
     std::reverse(results.begin(), results.end());
     return results;
 }
@@ -374,9 +394,11 @@ bool TransmissionProcessor::processMessage(
     bool &isDuplicate,
     std::optional<qint64> &matchedTxId
 ) {
+    SqliteConnWrapper &conn = this->db->getConn();
+
     qint64 callsign = 0;
-    QVariant seq = QVariant();
-    QVariant encKey = QVariant();
+    SqliteConnWrapper::SqliteBindingDT seq;
+    SqliteConnWrapper::SqliteBindingDT encKey;
     TransmissionProcessorOrigin origin = TransmissionProcessorOrigin::RFromOther;
     bool duplicate = false;
     isDuplicate = false;
@@ -461,14 +483,11 @@ bool TransmissionProcessor::processMessage(
                         // NB if the transmission is also an RX duplicate we'll classify it as RFromOther for simplicity
                         origin = TransmissionProcessorOrigin::RFromMe;
                         matchedTxId = std::get<0>(*match);
-                        this->db->bindStatement(this->prepMarkMFromMeMatched, {
+                        if(!conn.exec(this->prepMarkMFromMeMatched, {
                             { ":wsmessage_id", std::get<0>(*match) },
-                        });
-                        if(!this->prepMarkMFromMeMatched.exec()) {
-                            this->prepMarkMFromMeMatched.finish();
+                        })) {
                             return false;
                         }
-                        this->prepMarkMFromMeMatched.finish();
                         locTxUnmatchedBuffer.erase(match);
                     }
                     for(auto &[a, b, c] : locTxUnmatchedBuffer) {
@@ -502,18 +521,16 @@ bool TransmissionProcessor::processMessage(
                 return true;
         }
     }
-    this->db->bindStatement(this->prepInsertIntoMemoTransmissions, {
+    if(!conn.exec(this->prepInsertIntoMemoTransmissions, {
         { ":wsmessage_id", id },
         { ":callsign", callsign },
         { ":seq", seq },
         { ":enc_key", encKey },
         { ":origin", static_cast<int>(origin) },
         { ":duplicate", duplicate },
-    });
-    if(!this->prepInsertIntoMemoTransmissions.exec()) {
-        this->prepInsertIntoMemoTransmissions.finish();
+    })) {
         return false;
     }
-    this->prepInsertIntoMemoTransmissions.finish();
+
     return true;
 }

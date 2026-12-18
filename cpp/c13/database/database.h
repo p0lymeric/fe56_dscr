@@ -1,11 +1,10 @@
 #pragma once
 
+#include "database/sqlite3wrap.h"
+
 #include <functional>
-#include <optional>
 #include <QHash>
 #include <QObject>
-#include <QSqlDatabase>
-#include <QSqlQuery>
 
 class Database : public QObject {
     Q_OBJECT
@@ -20,19 +19,19 @@ public:
     bool open(const QString &path);
     void close();
     bool isOpen() const;
-    QSqlDatabase getConn() const;
+    SqliteConnWrapper &getConn();
 
     bool scopedTransaction(const std::function<bool(Database &)> &fn);
 
-    std::optional<QSqlQuery> prepareStatement(const QString &expression);
-    void bindStatement(QSqlQuery &prepStmt, const QHash<QString, QVariant> &bindings);
-    std::optional<QSqlQuery> oneshotStatement(const QString &expression, const QHash<QString, QVariant> &bindings);
+    PreparedSqliteStmt prepareStatement(const QString &expression);
+    // void bindStatement(PreparedSqliteStmt &prepStmt, const QHash<QString, QVariant> &bindings);
+    // PreparedSqliteStmt oneshotStatement(const QString &expression, const QHash<QString, QVariant> &bindings);
 
 signals:
 
 private:
+    bool executeTrustedSqlFile(const QString &fileName);
     bool migrate();
 
-    QString connName;
-    QSqlDatabase dbConn;
+    SqliteConnWrapper dbConn;
 };

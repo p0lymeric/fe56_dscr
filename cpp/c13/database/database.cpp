@@ -4,26 +4,17 @@
 
 // public
 Database::Database(QObject *parent) : QObject(parent) {
-    this->connName = QString("Database-%1").arg(reinterpret_cast<quintptr>(this));
-    QSqlDatabase::addDatabase("QSQLITE", this->connName);
-    this->dbConn = QSqlDatabase::database(connName, false);
 }
 
 Database::~Database() {
-    // https://doc.qt.io/qt-6/qsqldatabase.html
-    // "Warning: It is highly recommended that you do not keep a copy of the QSqlDatabase around as a member of a class..."
-    // We do so anyway (because this wrapper class will RAII it, and we store prepared statements anyway)
     this->close();
-    this->dbConn = QSqlDatabase();
-    QSqlDatabase::removeDatabase(this->connName);
 }
 
 bool Database::open(const QString &path) {
     if(this->isOpen()) {
         this->close();
     }
-    this->dbConn.setDatabaseName(path);
-    if(!this->dbConn.open()) {
+    if(!this->dbConn.open(path.toStdString())) {
         return false;
     }
     if(!this->migrate()) {
@@ -41,64 +32,63 @@ void Database::close() {
 }
 
 bool Database::isOpen() const {
-    return this->dbConn.isOpen();
+    return this->dbConn.is_open();
 }
 
-QSqlDatabase Database::getConn() const {
+SqliteConnWrapper &Database::getConn() {
     return this->dbConn;
 }
 
 bool Database::scopedTransaction(const std::function<bool(Database &)> &fn) {
-    if(!this->dbConn.transaction()) {
+    if(!this->dbConn.exec("BEGIN")) {
         return false;
     }
     if(fn(*this)) {
-        if(!this->dbConn.commit()) {
-            this->dbConn.rollback();
+        if(!this->dbConn.exec("COMMIT")) {
+            this->dbConn.exec("ROLLBACK");
             return false;
         }
     } else {
-        this->dbConn.rollback();
+        this->dbConn.exec("ROLLBACK");
         return false;
     }
     return true;
 }
 
-std::optional<QSqlQuery> Database::prepareStatement(const QString &expression) {
-    QSqlQuery query(this->dbConn);
-    if(query.prepare(expression)) {
-        return query;
-    }
-    return std::nullopt;
+PreparedSqliteStmt Database::prepareStatement(const QString &expression) {
+    return this->dbConn.prepare(expression.toStdString());
 }
 
-void Database::bindStatement(QSqlQuery &prepStmt, const QHash<QString, QVariant> &bindings) {
-    for(auto [key, val] : bindings.asKeyValueRange()) {
-        prepStmt.bindValue(key, val);
-    }
-}
+// void Database::bindStatement(PreparedSqliteStmt &prepStmt, const QHash<QString, QVariant> &bindings) {
+//     std::list<std::pair<std::string, SqliteConnWrapper::SqliteBindingDTs>> stdBindings;
 
-std::optional<QSqlQuery> Database::oneshotStatement(const QString &expression, const QHash<QString, QVariant> &bindings) {
-    std::optional<QSqlQuery> query = this->prepareStatement(expression);
+//     for(auto &[k, v] : bindings.asKeyValueRange()) {
 
-    if(!query.has_value()) {
-        return std::nullopt;
-    }
+//     }
 
-    this->bindStatement(*query, bindings);
+//     this->dbConn.bind(prepStmt, stdBindings, true);
+// }
 
-    if(!query->exec()) {
-        return std::nullopt;
-    }
+// PreparedSqliteStmt Database::oneshotStatement(const QString &expression, const QHash<QString, QVariant> &bindings) {
+//     std::optional<PreparedSqliteStmt> query = this->prepareStatement(expression);
 
-    return query;
-}
+//     if(!query.has_value()) {
+//         return std::nullopt;
+//     }
 
-static bool executeTrustedSqlFile(Database &db, const QString &fileName) {
-    // Unfortunately QSqlDatabase doesn't support executing multiple SQL
+//     this->bindStatement(*query, bindings);
+
+//     if(!query->exec()) {
+//         return std::nullopt;
+//     }
+
+//     return query;
+// }
+
+bool Database::executeTrustedSqlFile(const QString &fileName) {
+    // Unfortunately SqliteConnWrapper doesn't support executing multiple SQL
     // statements in one shot. Instead of listing each statement in a
     // C++ array, we provide a dirty parser for embedded text files instead.
-    QSqlQuery query(db.getConn());
     QFile sqlFile(fileName);
     if(sqlFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QString statements;
@@ -117,7 +107,7 @@ static bool executeTrustedSqlFile(Database &db, const QString &fileName) {
             if(statement.isEmpty()) {
                 continue;
             }
-            if(!query.exec(statement)) {
+            if(!this->dbConn.exec(statement.toStdString())) {
                 return false;
             }
         }
@@ -129,36 +119,44 @@ static bool executeTrustedSqlFile(Database &db, const QString &fileName) {
 
 // private
 bool Database::migrate() {
-    // A QUery? Is that Qt's version of a uery? What's a uery?
-    QSqlQuery query(this->dbConn);
+    this->dbConn.exec("PRAGMA foreign_keys = ON;");
 
-    query.exec("PRAGMA foreign_keys = ON;");
-    if(!query.exec("PRAGMA foreign_keys") || !query.next()) {
+    bool fKeyEnableSuccess = false;
+    if(!this->dbConn.exec("PRAGMA foreign_keys", [&fKeyEnableSuccess](sqlite3_stmt *stmt) -> bool {
+        fKeyEnableSuccess = sqlite3_column_int(stmt, 0) == 1;
         return false;
-    }
-    if(query.value(0).toInt() != 1) {
+    }) || !fKeyEnableSuccess) {
         return false;
     }
 
-    if(!query.exec("PRAGMA application_id") || !query.next()) {
+    qint32 appId = 0;
+    if(!this->dbConn.exec("PRAGMA application_id", [&appId](sqlite3_stmt *stmt) -> bool {
+        appId = sqlite3_column_int(stmt, 0);
+        return false;
+    })) {
         return false;
     }
-    qint32 appId = query.value(0).toInt();
-    if(!query.exec("PRAGMA user_version") || !query.next()) {
-        return false;
-    }
-    qint32 userVersion = query.value(0).toInt();
-    if(!query.exec("SELECT COUNT(*) FROM sqlite_schema;") || !query.next()) {
-        return false;
-    }
-    qint32 numTables = query.value(0).toInt();
 
-    query.finish();
+    qint32 userVersion = 0;
+    if(!this->dbConn.exec("PRAGMA user_version", [&userVersion](sqlite3_stmt *stmt) -> bool {
+        userVersion = sqlite3_column_int(stmt, 0);
+        return false;
+    })) {
+        return false;
+    }
+
+    qint32 numTables = 0;
+    if(!this->dbConn.exec("SELECT COUNT(*) FROM sqlite_schema", [&numTables](sqlite3_stmt *stmt) -> bool {
+        numTables = sqlite3_column_int(stmt, 0);
+        return false;
+    })) {
+        return false;
+    }
 
     if(appId == 0 && userVersion == 0 && numTables == 0) {
         // Initialize a fresh database
         return this->scopedTransaction([](Database &db) -> bool {
-            return executeTrustedSqlFile(db, ":/sql/init.sql");
+            return db.executeTrustedSqlFile(":/sql/init.sql");
         });
     } else if(appId == Database::APPLICATION_ID) {
         // Migrate an existing database
@@ -170,27 +168,24 @@ bool Database::migrate() {
             return false;
         }
 
-        QString backupFileNameBase = this->dbConn.databaseName() + QString(".v%1").arg(userVersion, 4, 10, '0');
+        QString backupFileNameBase = QString::fromUtf8(this->dbConn.db_path().data(), this->dbConn.db_path().size()) + QString(".v%1").arg(userVersion, 4, 10, '0');
         QString backupFileName = backupFileNameBase + ".updateattempt0.bak";
         for(int i = 1; QFile::exists(backupFileName); i++) {
             backupFileName = backupFileNameBase + QString(".updateattempt%1.bak").arg(i);
         }
-        if(!query.prepare("VACUUM INTO ?")) {
-            return false;
-        }
-        query.addBindValue(backupFileName);
-        if(!query.exec()) {
+
+        if(!this->dbConn.exec("VACUUM INTO :file_name", { { ":file_name", backupFileName } })) {
             return false;
         }
 
         return this->scopedTransaction([userVersion](Database &db) -> bool {
             if(userVersion == 1) {
-                if(!executeTrustedSqlFile(db, ":/sql/migrate_0001_to_0002.sql")) {
+                if(!db.executeTrustedSqlFile(":/sql/migrate_0001_to_0002.sql")) {
                     return false;
                 }
             }
             if(userVersion <= 2) {
-                if(!executeTrustedSqlFile(db, ":/sql/migrate_0002_to_0003.sql")) {
+                if(!db.executeTrustedSqlFile(":/sql/migrate_0002_to_0003.sql")) {
                     return false;
                 }
             }

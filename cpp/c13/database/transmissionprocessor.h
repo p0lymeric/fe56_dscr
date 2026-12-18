@@ -78,6 +78,6 @@ private:
     bool rxDeduplicationActive = false;
     QList<std::tuple<qint64, DscrTransmission, qsizetype>> txUnmatchedBuffer;
 
-    QSqlQuery prepInsertIntoMemoTransmissions;
-    QSqlQuery prepMarkMFromMeMatched;
+    PreparedSqliteStmt prepInsertIntoMemoTransmissions;
+    PreparedSqliteStmt prepMarkMFromMeMatched;
 };

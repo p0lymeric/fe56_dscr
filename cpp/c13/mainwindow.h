@@ -10,7 +10,6 @@
 #include <QLabel>
 #include <QMainWindow>
 #include <QStringListModel>
-#include <QSqlQueryModel>
 #include <QTextBrowser>
 
 namespace Ui {

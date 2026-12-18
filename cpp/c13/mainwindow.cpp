@@ -12,7 +12,6 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QHash>
-#include <QSqlQuery>
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QScrollBar>
@@ -167,8 +166,8 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     this->chatModelUnenc.init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, false, false, 0 });
     this->chatModelAll.init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, true, false, 0 });
 
-    this->core->dscrClient.register_(this->core->settings.get("dscrClient.callsign", 01445).toLongLong(), false);
-    this->core->dscrClient.open(QUrl(this->core->settings.get("dscrClient.url", "wss://dscr-relay.dixonary.co.uk").toString()), true);
+    this->core->dscrClient.register_(this->core->settings.getInt64("dscrClient.callsign", 01445), false);
+    this->core->dscrClient.open(QUrl(this->core->settings.getQString("dscrClient.url", "wss://dscr-relay.dixonary.co.uk")), true);
 }
 
 MainWindow::~MainWindow() {

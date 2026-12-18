@@ -71,6 +71,6 @@ private:
     QVector<Definition> entriesFlat;
     QHash<qint64, qsizetype> signalToEntriesFlat;
 
-    QSqlQuery prepUpsertDictionary;
-    QSqlQuery prepInsertIfDifferentTranslation;
+    PreparedSqliteStmt prepUpsertDictionary;
+    PreparedSqliteStmt prepInsertIfDifferentTranslation;
 };
