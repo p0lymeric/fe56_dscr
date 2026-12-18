@@ -67,6 +67,8 @@ private:
         std::optional<qint64> &matchedTxId
     );
 
+    bool taskRegenerateMemoTransmissions();
+
     Database *db;
     Settings *settings;
 

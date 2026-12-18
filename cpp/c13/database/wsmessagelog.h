@@ -33,6 +33,8 @@ private:
     std::optional<qint64> insertWsMessageAndGetId(qint64 sessionId, const QDateTime &time, int direction, int kind, const QString &data);
     std::optional<qint64> insertWsMessageAndGetId(qint64 sessionId, const QDateTime &time, int direction, int kind, const QByteArray &data);
 
+    bool taskApplyRowCompression();
+
     Database *db;
     Settings *settings;
 

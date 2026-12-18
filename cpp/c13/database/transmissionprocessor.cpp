@@ -26,100 +26,22 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
     this->db = pDb;
     this->settings = pSettings;
 
-    if(this->prepInsertIntoMemoTransmissions = this->db->prepareStatement(R"(
+    SqliteConnWrapper &conn = this->db->getConn();
+
+    if(this->prepInsertIntoMemoTransmissions = conn.prepare(R"(
         INSERT INTO memo_transmissions(wsmessage_id, callsign, seq, enc_key, origin, duplicate)
         VALUES(:wsmessage_id, :callsign, :seq, :enc_key, :origin, :duplicate)
     )"); this->prepInsertIntoMemoTransmissions == nullptr) {
         return false;
     }
-    if(this->prepMarkMFromMeMatched = this->db->prepareStatement(R"(
+    if(this->prepMarkMFromMeMatched = conn.prepare(R"(
         UPDATE memo_transmissions SET origin=3 WHERE wsmessage_id=:wsmessage_id
     )"); this->prepMarkMFromMeMatched == nullptr) {
         return false;
     }
 
-    if(!this->db->scopedTransaction([&](Database &db) -> bool {
-        const qint64 META_FLAG_REVISION = 2;
-        if(auto flag = pSettings->testAndUpdateMetaFlag("transmissionProcessor.regenerateMemoTransmissions", META_FLAG_REVISION); flag.has_value()) {
-            if(!*flag) {
-                qInfo() << "Executing transmissionProcessor.regenerateMemoTransmissions task";
-                PreparedSqliteStmt truncate = db.prepareStatement(R"(
-                    DELETE FROM memo_transmissions
-                )"); // scary!
-
-                PreparedSqliteStmt select = db.prepareStatement(R"(
-                    SELECT id, session_id, direction, kind, msg
-                    FROM log_wsmessages
-                    ORDER BY id
-                )");
-
-                if(truncate == nullptr || select == nullptr) {
-                    return false;
-                }
-
-                SqliteConnWrapper &conn = this->db->getConn();
-
-                if(!conn.exec(truncate)) {
-                    return false;
-                }
-
-                QHash<DscrTransmission, qsizetype> rxDeduplicationHash;
-                QList<DscrTransmission> rxDeduplicationQueue;
-                bool rxDeduplicationActive = false;
-                QList<std::tuple<qint64, DscrTransmission, qsizetype>> txUnmatchedBuffer;
-
-                std::optional<qint64> desiredCallsign;
-                std::optional<qint64> actualCallsign;
-                std::optional<qint64> lastSessionId;
-
-                bool isDuplicate;
-                std::optional<qint64> matchedTxId;
-
-                bool failed = false;
-
-                if(!conn.exec(select, {}, [&](sqlite3_stmt *stmt) -> bool {
-                    qint64 id = sqlite3_column_int64(stmt, 0);
-                    qint64 sessionId = sqlite3_column_int64(stmt, 1);
-                    TransmissionProcessorDirection direction = static_cast<TransmissionProcessorDirection>(sqlite3_column_int(stmt, 2));
-                    int kind = sqlite3_column_int(stmt, 3);
-                    SqliteConnWrapper::SqliteReturnDT dbMsg = conn.column_any(stmt, 4);
-                    if(!lastSessionId.has_value() || sessionId != *lastSessionId) {
-                        lastSessionId = sessionId;
-                        desiredCallsign = std::nullopt;
-                        actualCallsign = std::nullopt;
-                        rxDeduplicationActive = true;
-                        txUnmatchedBuffer.clear();
-                    }
-                    std::optional<DscrMessage> msg = decodeMsg(kind, dbMsg);
-                    if(msg.has_value() && !processMessage(
-                        desiredCallsign,
-                        actualCallsign,
-                        id,
-                        direction,
-                        *msg,
-                        rxDeduplicationHash,
-                        rxDeduplicationQueue,
-                        rxDeduplicationActive,
-                        txUnmatchedBuffer,
-                        isDuplicate,
-                        matchedTxId
-                    )) {
-                        failed = true;
-                        return false;
-                    }
-                    return true;
-                })) {
-                    return false;
-                }
-
-                if(failed) {
-                    return false;
-                }
-            }
-        } else {
-            return false;
-        }
-        return true;
+    if(!this->db->scopedTransaction([this](Database &) -> bool {
+        return this->taskRegenerateMemoTransmissions();
     })) {
         return false;
     }
@@ -152,7 +74,9 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
         encKeyWhereClause = QString("(%1) AND").arg(encKeyWhereOrFragments.join(" OR "));
     }
 
-    auto select = this->db->prepareStatement(QString(R"(
+    SqliteConnWrapper &conn = this->db->getConn();
+
+    auto select = conn.prepare(QString(R"(
         SELECT t.wsmessage_id, w.time_posix_ms, t.callsign, t.enc_key, t.origin, w.kind, w.msg
         FROM memo_transmissions AS t
         JOIN log_wsmessages AS w
@@ -160,13 +84,11 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
         WHERE %1 t.origin IN (0, 1, 2) AND t.duplicate=0 AND t.wsmessage_id<:ws_message_id_before
         ORDER BY t.wsmessage_id DESC
         LIMIT :limit
-    )").arg(encKeyWhereClause));
+    )").arg(encKeyWhereClause).toStdString());
 
     if(select == nullptr) {
         return QVector<DscrTransmissionDbLinked>();
     }
-
-    SqliteConnWrapper &conn = this->db->getConn();
 
     if(encKeySelect.showKeyed) {
         if(!conn.bind(select, {
@@ -236,7 +158,9 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
 QVector<DscrTransmission> TransmissionProcessor::getDbRxTransmissions(int limit) {
     QVector<DscrTransmission> results;
 
-    auto select = this->db->prepareStatement(R"(
+    SqliteConnWrapper &conn = this->db->getConn();
+
+    auto select = conn.prepare(R"(
         SELECT w.kind, w.msg
         FROM memo_transmissions AS t
         JOIN log_wsmessages AS w
@@ -249,8 +173,6 @@ QVector<DscrTransmission> TransmissionProcessor::getDbRxTransmissions(int limit)
     if(select == nullptr) {
         return QVector<DscrTransmission>();
     }
-
-    SqliteConnWrapper &conn = this->db->getConn();
 
     bool failed = false;
     if(!conn.exec(select, {
@@ -532,5 +454,88 @@ bool TransmissionProcessor::processMessage(
         return false;
     }
 
+    return true;
+}
+
+bool TransmissionProcessor::taskRegenerateMemoTransmissions() {
+    const qint64 META_FLAG_REVISION = 2;
+    if(auto flag = this->settings->testAndUpdateMetaFlag("transmissionProcessor.regenerateMemoTransmissions", META_FLAG_REVISION); flag.has_value()) {
+        if(!*flag) {
+            qInfo() << "Executing transmissionProcessor.regenerateMemoTransmissions task";
+            SqliteConnWrapper &conn = this->db->getConn();
+            PreparedSqliteStmt truncate = conn.prepare(R"(
+                DELETE FROM memo_transmissions
+            )"); // scary!
+
+            PreparedSqliteStmt select = conn.prepare(R"(
+                SELECT id, session_id, direction, kind, msg
+                FROM log_wsmessages
+                ORDER BY id
+            )");
+
+            if(truncate == nullptr || select == nullptr) {
+                return false;
+            }
+
+            if(!conn.exec(truncate)) {
+                return false;
+            }
+
+            QHash<DscrTransmission, qsizetype> rxDeduplicationHash;
+            QList<DscrTransmission> rxDeduplicationQueue;
+            bool rxDeduplicationActive = false;
+            QList<std::tuple<qint64, DscrTransmission, qsizetype>> txUnmatchedBuffer;
+
+            std::optional<qint64> desiredCallsign;
+            std::optional<qint64> actualCallsign;
+            std::optional<qint64> lastSessionId;
+
+            bool isDuplicate;
+            std::optional<qint64> matchedTxId;
+
+            bool failed = false;
+
+            if(!conn.exec(select, {}, [&](sqlite3_stmt *stmt) -> bool {
+                qint64 id = sqlite3_column_int64(stmt, 0);
+                qint64 sessionId = sqlite3_column_int64(stmt, 1);
+                TransmissionProcessorDirection direction = static_cast<TransmissionProcessorDirection>(sqlite3_column_int(stmt, 2));
+                int kind = sqlite3_column_int(stmt, 3);
+                SqliteConnWrapper::SqliteReturnDT dbMsg = conn.column_any(stmt, 4);
+                if(!lastSessionId.has_value() || sessionId != *lastSessionId) {
+                    lastSessionId = sessionId;
+                    desiredCallsign = std::nullopt;
+                    actualCallsign = std::nullopt;
+                    rxDeduplicationActive = true;
+                    txUnmatchedBuffer.clear();
+                }
+                std::optional<DscrMessage> msg = decodeMsg(kind, dbMsg);
+                if(msg.has_value() && !processMessage(
+                    desiredCallsign,
+                    actualCallsign,
+                    id,
+                    direction,
+                    *msg,
+                    rxDeduplicationHash,
+                    rxDeduplicationQueue,
+                    rxDeduplicationActive,
+                    txUnmatchedBuffer,
+                    isDuplicate,
+                    matchedTxId
+                )) {
+                    failed = true;
+                    return false;
+                }
+                return true;
+            })) {
+                return false;
+            }
+
+            if(failed) {
+                return false;
+            }
+        }
+    } else {
+        return false;
+    }
     return true;
 }

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstdint>
 #include <list>
 #include <memory>
 #include <string>
@@ -27,8 +26,8 @@ using PreparedSqliteStmt = std::unique_ptr<sqlite3_stmt, SqliteStmtDeleter>;
 
 class SqliteConnWrapper {
 public:
-    using SqliteBindingDT = std::variant<std::monostate, int64_t, double, QStringView, QByteArrayView>;
-    using SqliteReturnDT = std::variant<std::monostate, int64_t, double, QString, QByteArray>;
+    using SqliteBindingDT = std::variant<std::monostate, qint64, double, QStringView, QByteArrayView>;
+    using SqliteReturnDT = std::variant<std::monostate, qint64, double, QString, QByteArray>;
 
     SqliteConnWrapper();
     ~SqliteConnWrapper();

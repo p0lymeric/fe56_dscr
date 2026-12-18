@@ -23,10 +23,6 @@ public:
 
     bool scopedTransaction(const std::function<bool(Database &)> &fn);
 
-    PreparedSqliteStmt prepareStatement(const QString &expression);
-    // void bindStatement(PreparedSqliteStmt &prepStmt, const QHash<QString, QVariant> &bindings);
-    // PreparedSqliteStmt oneshotStatement(const QString &expression, const QHash<QString, QVariant> &bindings);
-
 signals:
 
 private:

@@ -12,7 +12,9 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
     this->db = pDb;
     this->settings = pSettings;
 
-    if(this->prepUpsertDictionary = this->db->prepareStatement(R"(
+    SqliteConnWrapper &conn = this->db->getConn();
+
+    if(this->prepUpsertDictionary = conn.prepare(R"(
         INSERT INTO user_dictionary(signal, archived, descr, fmt_before, fmt_after, fmt_break_on_double)
         VALUES(:signal, 0, :descr, :fmt_before, :fmt_after, :fmt_break_on_double)
         ON CONFLICT(signal)
@@ -25,7 +27,7 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
     )"); this->prepUpsertDictionary == nullptr) {
         return false;
     }
-    if(this->prepInsertIfDifferentTranslation = this->db->prepareStatement(R"(
+    if(this->prepInsertIfDifferentTranslation = conn.prepare(R"(
         INSERT INTO user_translations(signal, revision, mtime_posix_ms, word)
         SELECT :signal, COALESCE(MAX(revision), 0) + 1, :mtime, :word
         FROM user_translations
@@ -40,8 +42,6 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
     )"); this->prepInsertIfDifferentTranslation == nullptr) {
         return false;
     }
-
-    SqliteConnWrapper &conn = this->db->getConn();
 
     // LEFT JOIN to include dictionary entries without translations
     if(!conn.exec(R"(

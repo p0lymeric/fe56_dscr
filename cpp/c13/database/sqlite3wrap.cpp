@@ -1,6 +1,12 @@
+#define _CRASH_APP_ON_DB_RUNTIME_ERROR
+
 #include "database/sqlite3wrap.h"
 
 #include <QDebug>
+#ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
+// #include <QApplication>
+// #include <QMessageBox>
+#endif
 
 // Another sqlite3 C++ wrapper
 //
@@ -78,6 +84,11 @@ PreparedSqliteStmt SqliteConnWrapper::prepare(std::string_view query) {
     sqlite3_stmt *stmt = nullptr;
     // pzTail can be used to execute multiple statements, currently unused
     if(sqlite3_prepare_v2(this->conn, query.data(), static_cast<int>(query.size()), &stmt, nullptr) != SQLITE_OK) {
+#ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
+        qFatal() << "A database error has occurred in a call to sqlite3_prepare_v2:" << sqlite3_errmsg(this->conn);
+        // QMessageBox::critical(nullptr, "C13", "A database error has occurred in a call to sqlite3_prepare_v2.");
+        // QCoreApplication::exit(1);
+#endif
         // sqlite3_finalize tolerates nullptrs
         sqlite3_finalize(stmt);
         return nullptr;
@@ -102,7 +113,7 @@ bool SqliteConnWrapper::bind(PreparedSqliteStmt &stmt, const std::list<std::pair
             // [p_stmt, parameter_idx](int32_t i32) -> int {
             //     return sqlite3_bind_int(p_stmt, parameter_idx, i32);
             // },
-            [p_stmt, parameter_idx](int64_t i64) -> int {
+            [p_stmt, parameter_idx](qint64 i64) -> int {
                 return sqlite3_bind_int64(p_stmt, parameter_idx, i64);
             },
             [p_stmt, parameter_idx](double dbl) -> int {
@@ -152,6 +163,11 @@ bool SqliteConnWrapper::bind(PreparedSqliteStmt &stmt, const std::list<std::pair
             },
         }, val);
         if(result != SQLITE_OK) {
+#ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
+            qFatal() << "A database error has occurred in a call to sqlite3_bind_*:" << sqlite3_errmsg(this->conn);
+            // QMessageBox::critical(nullptr, "C13", "A database error has occurred in a call to sqlite3_bind_*.");
+            // QCoreApplication::exit(1);
+#endif
             sqlite3_reset(p_stmt);
             sqlite3_clear_bindings(p_stmt);
             return false;
@@ -183,6 +199,11 @@ bool SqliteConnWrapper::exec(PreparedSqliteStmt &stmt, std::function<bool(sqlite
                 sqlite3_clear_bindings(p_stmt);
                 return true;
             default:
+#ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
+                qFatal() << "A database error has occurred in a call to sqlite3_step:" << sqlite3_errmsg(this->conn);
+                // QMessageBox::critical(nullptr, "C13", "A database error has occurred in a call to sqlite3_step.");
+                // QCoreApplication::exit(1);
+#endif
                 sqlite3_reset(p_stmt);
                 sqlite3_clear_bindings(p_stmt);
                 return false;

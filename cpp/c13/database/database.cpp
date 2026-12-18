@@ -55,36 +55,6 @@ bool Database::scopedTransaction(const std::function<bool(Database &)> &fn) {
     return true;
 }
 
-PreparedSqliteStmt Database::prepareStatement(const QString &expression) {
-    return this->dbConn.prepare(expression.toStdString());
-}
-
-// void Database::bindStatement(PreparedSqliteStmt &prepStmt, const QHash<QString, QVariant> &bindings) {
-//     std::list<std::pair<std::string, SqliteConnWrapper::SqliteBindingDTs>> stdBindings;
-
-//     for(auto &[k, v] : bindings.asKeyValueRange()) {
-
-//     }
-
-//     this->dbConn.bind(prepStmt, stdBindings, true);
-// }
-
-// PreparedSqliteStmt Database::oneshotStatement(const QString &expression, const QHash<QString, QVariant> &bindings) {
-//     std::optional<PreparedSqliteStmt> query = this->prepareStatement(expression);
-
-//     if(!query.has_value()) {
-//         return std::nullopt;
-//     }
-
-//     this->bindStatement(*query, bindings);
-
-//     if(!query->exec()) {
-//         return std::nullopt;
-//     }
-
-//     return query;
-// }
-
 bool Database::executeTrustedSqlFile(const QString &fileName) {
     // Unfortunately SqliteConnWrapper doesn't support executing multiple SQL
     // statements in one shot. Instead of listing each statement in a

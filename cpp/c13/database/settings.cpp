@@ -6,7 +6,9 @@ Settings::Settings(QObject *parent) : QObject{parent} {
 bool Settings::init(Database *pDb) {
     this->db = pDb;
 
-    if(this->prepGetSetting = this->db->prepareStatement(R"(
+    SqliteConnWrapper &conn = this->db->getConn();
+
+    if(this->prepGetSetting = conn.prepare(R"(
         SELECT val
         FROM user_settings
         WHERE key=:key
@@ -14,14 +16,14 @@ bool Settings::init(Database *pDb) {
         return false;
     }
 
-    if(this->prepUpsertSetting = this->db->prepareStatement(R"(
+    if(this->prepUpsertSetting = conn.prepare(R"(
         INSERT OR REPLACE INTO user_settings(key, val)
         VALUES(:key, :val)
     )"); this->prepUpsertSetting == nullptr) {
         return false;
     }
 
-    if(this->prepTestAndUpdateMetaFlag = this->db->prepareStatement(R"(
+    if(this->prepTestAndUpdateMetaFlag = conn.prepare(R"(
         INSERT INTO meta_completion_flags(key, revision)
         VALUES(:key, :revision)
         ON CONFLICT(key) DO UPDATE
@@ -51,7 +53,7 @@ SqliteConnWrapper::SqliteReturnDT Settings::get(const QString &key, const Sqlite
 
 qint64 Settings::getInt64(const QString &key, qint64 default_) {
     auto maybeVal = this->get(key, default_);
-    if(auto val = std::get_if<int64_t>(&maybeVal); val != nullptr) {
+    if(auto val = std::get_if<qint64>(&maybeVal); val != nullptr) {
         return *val;
     }
     return default_;

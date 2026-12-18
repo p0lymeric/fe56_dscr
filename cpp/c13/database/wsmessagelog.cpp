@@ -1,8 +1,8 @@
 #include "database/wsmessagelog.h"
 #include "protocol/dscrtypes.h"
 
-// #include <limits>
-// #include <QDebug>
+#include <limits>
+#include <QDebug>
 
 WsMessageLog::WsMessageLog(QObject *parent) : QObject{parent} {
 }
@@ -11,8 +11,10 @@ bool WsMessageLog::init(Database *pDb, Settings *pSettings) {
     this->db = pDb;
     this->settings = pSettings;
 
+    SqliteConnWrapper &conn = this->db->getConn();
+
     // https://stackoverflow.com/a/79677694
-    if(this->prepGetOrInsertServer = this->db->prepareStatement(R"(
+    if(this->prepGetOrInsertServer = conn.prepare(R"(
         INSERT INTO log_servers(host, port)
         VALUES(:host, :port)
         ON CONFLICT(host, port)
@@ -21,14 +23,14 @@ bool WsMessageLog::init(Database *pDb, Settings *pSettings) {
     )"); this->prepGetOrInsertServer == nullptr) {
         return false;
     }
-    if(this->prepInsertAndGetSession = this->db->prepareStatement(R"(
+    if(this->prepInsertAndGetSession = conn.prepare(R"(
         INSERT INTO log_sessions(server_id, connect_posix_ms)
         VALUES(:server_id, :connect_posix_ms)
         RETURNING id
     )"); this->prepInsertAndGetSession == nullptr) {
         return false;
     }
-    if(this->prepInsertWsMessageAndGetId = this->db->prepareStatement(R"(
+    if(this->prepInsertWsMessageAndGetId = conn.prepare(R"(
         INSERT INTO log_wsmessages(session_id, time_posix_ms, direction, kind, msg)
         VALUES(:session_id, :time_posix_ms, :direction, :kind, :msg)
         RETURNING id
@@ -36,47 +38,8 @@ bool WsMessageLog::init(Database *pDb, Settings *pSettings) {
         return false;
     }
 
-    // if(!this->db->scopedTransaction([&](Database &db) -> bool {
-    //     const qint64 META_FLAG_REVISION = 1;
-    //     if(auto flag = settings->testAndUpdateMetaFlag("wsMessageLog.applyRowCompression", META_FLAG_REVISION); flag.has_value()) {
-    //         if(!*flag) {
-    //             qInfo() << "Executing wsMessageLog.applyRowCompression task";
-    //             PreparedSqliteStmt select = db.prepareStatement("SELECT id, msg FROM log_wsmessages WHERE id>:id AND kind=0 ORDER BY id LIMIT 1");
-    //             PreparedSqliteStmt update = db.prepareStatement("UPDATE log_wsmessages SET msg=:msg, kind=1 WHERE id=:id");
-    //             if(select == nullptr || update == nullptr) {
-    //                 return false;
-    //             }
-
-    //             qint64 id = std::numeric_limits<qint64>::min();
-
-    //             while(true) {
-    //                 bool haveResult = false;
-    //                 QString text;
-    //                 if(!db.getConn().exec(select, { { ":id", id } }, [&id, &haveResult, &text](sqlite3_stmt * stmt) -> bool {
-    //                     haveResult = true;
-    //                     id = sqlite3_column_int64(stmt, 0);
-    //                     const char16_t *p_text = static_cast<const char16_t *>(sqlite3_column_text16(stmt, 0));
-    //                     text = QString::fromUtf16(p_text, sqlite3_column_bytes16(stmt, 0) / 2);
-    //                     return false;
-    //                 })) {
-    //                     return false;
-    //                 }
-
-    //                 if(!haveResult) {
-    //                     break;
-    //                 }
-
-    //                 if(auto dscrMessage = DscrMessage::decodeWsMessage(text); dscrMessage.has_value()) {
-    //                     if(!db.getConn().exec(update, { { ":id", id }, { ":msg", dscrMessage->encodePacked() } })) {
-    //                         return false;
-    //                     }
-    //                 }
-    //             }
-    //         }
-    //     } else {
-    //         return false;
-    //     }
-    //     return true;
+    // if(!this->db->scopedTransaction([&](Database &) -> bool {
+    //     return this->taskApplyRowCompression();
     // })) {
     //     return false;
     // }
@@ -185,4 +148,47 @@ std::optional<qint64> WsMessageLog::insertWsMessageAndGetId(qint64 sessionId, co
         return false;
     });
     return msgId;
+}
+
+bool WsMessageLog::taskApplyRowCompression() {
+    const qint64 META_FLAG_REVISION = 1;
+    if(auto flag = settings->testAndUpdateMetaFlag("wsMessageLog.applyRowCompression", META_FLAG_REVISION); flag.has_value()) {
+        if(!*flag) {
+            qInfo() << "Executing wsMessageLog.applyRowCompression task";
+            SqliteConnWrapper &conn = this->db->getConn();
+            PreparedSqliteStmt select = conn.prepare("SELECT id, msg FROM log_wsmessages WHERE id>:id AND kind=0 ORDER BY id LIMIT 1");
+            PreparedSqliteStmt update = conn.prepare("UPDATE log_wsmessages SET msg=:msg, kind=1 WHERE id=:id");
+            if(select == nullptr || update == nullptr) {
+                return false;
+            }
+
+            qint64 id = std::numeric_limits<qint64>::min();
+
+            while(true) {
+                bool haveResult = false;
+                QString text;
+                if(!conn.exec(select, { { ":id", id } }, [&id, &haveResult, &text](sqlite3_stmt * stmt) -> bool {
+                    haveResult = true;
+                    id = sqlite3_column_int64(stmt, 0);
+                    text = SqliteConnWrapper::column_qstring(stmt, 1);
+                    return false;
+                })) {
+                    return false;
+                }
+
+                if(!haveResult) {
+                    break;
+                }
+
+                if(auto dscrMessage = DscrMessage::decodeWsMessage(text); dscrMessage.has_value()) {
+                    if(!conn.exec(update, { { ":id", id }, { ":msg", dscrMessage->encodePacked() } })) {
+                        return false;
+                    }
+                }
+            }
+        }
+    } else {
+        return false;
+    }
+    return true;
 }
