@@ -42,13 +42,15 @@ bool MainCore::open(const QString &dbPath) {
     // END dscrClient compartment
 
     // for(int i = 1; i <= 4; i++) {
-    //     this->dictionary.import_json_dictionary(QString("C:\\Games\\TMDSDecomp\\save\\DICTIONARY-0 - backup%1.save").arg(i));
+    //     this->dictionary.importJsonDictionary(QString("C:\\Games\\TMDSDecomp\\save\\DICTIONARY-0 - backup%1.save").arg(i));
     // }
     // for(int i = 5; i <= 49; i++) {
-    //     this->dictionary.import_json_dictionary(QString("C:\\Games\\TMDSDecomp\\save\\DICTIONARY-1 - backup%1.save").arg(i));
+    //     this->dictionary.importJsonDictionary(QString("C:\\Games\\TMDSDecomp\\save\\DICTIONARY-1 - backup%1.save").arg(i));
     // }
-    // this->dictionary.import_json_dictionary(QString("C:\\Games\\TMDSDecomp\\save\\DICTIONARY-1.save"));
-    // this->dictionary.import_json_dictionary(QString("C:\\Games\\TMDSDecomp\\save\\relay3544.txt"));
+    // this->dictionary.importJsonDictionary(QString("C:\\Games\\TMDSDecomp\\save\\DICTIONARY-1.save"));
+    // this->dictionary.importJsonDictionary(QString("C:\\Games\\TMDSDecomp\\save\\relay3544.txt"));
+
+    // this->dictionary.exportJsonDictionary("dictionary_export.txt");
 
     return true;
 }

@@ -4,6 +4,7 @@
 
 #include <QDebug>
 #include <QFile>
+#include <QSaveFile>
 
 Dictionary::Dictionary(QObject *parent) : QObject{parent} {
     this->fe56Dictionary = fe56_dictionary_new();
@@ -451,7 +452,7 @@ QString Dictionary::translateSimple(QSpan<const qint64> signalz) {
 }
 
 // TODO this currently doesn't update the shadow models inside this class
-void Dictionary::import_json_dictionary(const QString &fileName) {
+void Dictionary::importJsonDictionary(const QString &fileName) {
     QFile dict(fileName);
     if(dict.open(QIODevice::ReadOnly)) {
         // TODO customize import time
@@ -570,6 +571,7 @@ void Dictionary::import_json_dictionary(const QString &fileName) {
                                         return false;
                                     }
                                 }
+                                // TODO maybe don't insert @%1_UNDEF translations
                                 if(!this->insertTranslationIfDifferent(id, importTime, word)) {
                                     return false;
                                 }
@@ -595,12 +597,87 @@ void Dictionary::import_json_dictionary(const QString &fileName) {
     }
 }
 
-// void Dictionary::export_json_dictionary(const QString &fileName, bool overwrite) {
-//     QFile dict(fileName);
-//     if(dict.open(QIODevice::ReadWrite)) {
-//     } else {
-//     }
-// }
+void Dictionary::exportJsonDictionary(const QString &fileName) {
+    // TODO bool overwrite
+    // overwrite = false: verify schema and merge
+    // overwrite = true: make new file
+    // overwrite = plue: don't verify schema and merge
+    SqliteConnWrapper &conn = this->db->getConn();
+    nlohmann::ordered_json json = {
+        {
+            "wordDict", {
+                { "keys", nlohmann::ordered_json::array() },
+                { "values", nlohmann::ordered_json::array() }
+            }
+        },
+        {
+            "descDict", {
+                { "keys", nlohmann::ordered_json::array() },
+                { "values", nlohmann::ordered_json::array() }
+            }
+        },
+        { "id", 1 },
+        { "beforeUserDefaultMode", static_cast<qint64>(Spacing::Space) },
+        { "afterUserDefaultMode", static_cast<qint64>(Spacing::Newline) },
+    };
+
+    json["beforeUserDefaultMode"] = this->settings->getInt64("dictionary.beforeUserDefaultMode", static_cast<qint64>(Spacing::Space));
+    json["afterUserDefaultMode"] = this->settings->getInt64("dictionary.afterUserDefaultMode", static_cast<qint64>(Spacing::Newline));
+
+    auto &wDK = json["wordDict"]["keys"];
+    auto &wDV = json["wordDict"]["values"];
+    auto &dDK = json["descDict"]["keys"];
+    auto &dDV = json["descDict"]["values"];
+    // LEFT JOIN to include dictionary entries without translations
+    if(!conn.exec(R"(
+        SELECT d.signal, t.word, d.fmt_before, d.fmt_after, d.fmt_break_on_double, d.descr, t.revision
+        FROM user_dictionary AS d
+        LEFT JOIN user_translations AS t
+        ON d.signal=t.signal
+        AND t.revision=(
+            SELECT MAX(revision)
+            FROM user_translations
+            WHERE signal=d.signal
+        )
+        WHERE d.archived=0
+        ORDER BY d.signal DESC
+    )", {}, [&](sqlite3_stmt *stmt) -> bool {
+        qint64 id = sqlite3_column_int64(stmt, 0);
+        const QString word = conn.column_qstring(stmt, 1);
+        int fmtBefore = sqlite3_column_int(stmt, 2);
+        int fmtAfter = sqlite3_column_int(stmt, 3);
+        int breakOnDouble = sqlite3_column_int(stmt, 4);
+        const QString desc = conn.column_qstring(stmt, 5);
+        // Take advantage of the fact that a nonexistent translation will be revision 0
+        qint64 revision = sqlite3_column_int64(stmt, 6);
+
+        wDK.push_back(id);
+        wDV.push_back(revision == 0 ? QString("@%1_UNDEF").arg(id).toStdString() : word.toStdString());
+        dDK.push_back(id);
+        dDV.push_back({
+            { "desc", desc.toStdString() },
+            { "formatMode", fmtBefore },
+            { "formatModeAfter", fmtAfter },
+            { "breakOnDouble", bool(breakOnDouble) },
+        });
+
+        return true;
+    })) {
+        qWarning() << "Failed to retrieve dictionary from database.";
+        return;
+    }
+
+    QSaveFile dict(fileName);
+    if(dict.open(QIODevice::WriteOnly)) {
+        std::string text = json.dump(4);
+        dict.write(text.data(), text.size());
+        if(!dict.commit()) {
+            qWarning() << "Failed to write file.";
+        }
+    } else {
+        qWarning() << "Failed to open file.";
+    }
+}
 
 bool Dictionary::upsertDictionary(qint64 signal, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble) {
     return this->db->getConn().exec(this->prepUpsertDictionary, {
