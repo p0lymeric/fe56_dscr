@@ -56,6 +56,7 @@ target_include_directories(c13
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniaudio
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/json
 )
 
 # TODO probably port symbolizer to C++

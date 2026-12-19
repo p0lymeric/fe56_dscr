@@ -1,5 +1,10 @@
 #include "database/dictionary.h"
 
+#include "json.hpp"
+
+#include <QDebug>
+#include <QFile>
+
 Dictionary::Dictionary(QObject *parent) : QObject{parent} {
     this->fe56Dictionary = fe56_dictionary_new();
 }
@@ -444,6 +449,158 @@ QString Dictionary::translateSimple(QSpan<const qint64> signalz) {
     fe56_rdesymbolized_free(desym);
     return string;
 }
+
+// TODO this currently doesn't update the shadow models inside this class
+void Dictionary::import_json_dictionary(const QString &fileName) {
+    QFile dict(fileName);
+    if(dict.open(QIODevice::ReadOnly)) {
+        // TODO customize import time
+        // QDateTime importTime = dict.fileTime(QFileDevice::FileModificationTime);
+        QDateTime importTime = QDateTime::currentDateTime();
+
+        const nlohmann::json json = nlohmann::json::parse(dict.readAll(), nullptr, false);
+        if(json.is_discarded() || !json.is_object()) {
+            qWarning() << "Failed to parse file contents as a JSON object.";
+            return;
+        }
+
+        std::optional<qint64> beforeUserDefaultMode;
+        if(auto beforeUserDefaultModeIt = json.find("beforeUserDefaultMode");
+            beforeUserDefaultModeIt != json.end() && beforeUserDefaultModeIt->is_number_integer()
+        ) {
+            beforeUserDefaultMode = *beforeUserDefaultModeIt;
+        } else {
+            qWarning() << "Failed to traverse beforeUserDefaultMode.";
+        }
+
+        std::optional<qint64> afterUserDefaultMode;
+        if(auto afterUserDefaultModeIt = json.find("afterUserDefaultMode");
+            afterUserDefaultModeIt != json.end() && afterUserDefaultModeIt->is_number_integer()
+        ) {
+            afterUserDefaultMode = *afterUserDefaultModeIt;
+        } else {
+            qWarning() << "Failed to traverse afterUserDefaultMode.";
+        }
+
+        QHash<qint64, const nlohmann::json *> descMap;
+        if(auto dD = json.find("descDict");
+            dD != json.end() && dD->is_object()
+        ) {
+            if(auto dDK = dD->find("keys");
+                dDK != dD->end() && dDK->is_array()
+            ) {
+                if(auto dDV = dD->find("values");
+                    dDV != dD->end() && dDV->is_array()
+                ) {
+                    if(dDK->size() != dDV->size()) {
+                        qWarning() << "descDict[\"keys\"] and descDict[\"values\"] sizes are different.";
+                    }
+                    for(nlohmann::json::size_type i = 0; i < std::min(dDK->size(), dDV->size()); i++) {
+                        auto &dDKi = dDK->at(i);
+                        auto &dDVi = dDV->at(i);
+                        if(dDKi.is_number_integer() && dDVi.is_object()) {
+                            descMap[dDKi] = &dDVi;
+                        } else {
+                            qWarning() << "Failed to typecheck descDict[\"keys\"] or descDict[\"values\"] entry" << i;
+                        }
+                    }
+                } else {
+                    qWarning() << "Failed to traverse descDict[\"values\"].";
+                }
+            } else {
+                qWarning() << "Failed to traverse descDict[\"keys\"].";
+            }
+        } else {
+            qWarning() << "Failed to traverse descDict.";
+        }
+
+        if(!this->db->scopedTransaction([&](Database &/*db*/) {
+            if(beforeUserDefaultMode.has_value()) {
+                if(!this->settings->upsert("dictionary.beforeUserDefaultMode", *beforeUserDefaultMode)) {
+                    return false;
+                }
+            }
+            if(afterUserDefaultMode.has_value()) {
+                if(!this->settings->upsert("dictionary.afterUserDefaultMode", *afterUserDefaultMode)) {
+                    return false;
+                }
+            }
+
+            if(auto wD = json.find("wordDict");
+                wD != json.end() && wD->is_object()
+            ) {
+                if(auto wDK = wD->find("keys");
+                    wDK != wD->end() && wDK->is_array()
+                ) {
+                    if(auto wDV = wD->find("values");
+                        wDV != wD->end() && wDV->is_array()
+                    ) {
+                        if(wDK->size() != wDV->size()) {
+                            qWarning() << "wordDict[\"keys\"] and wordDict[\"values\"] sizes are different.";
+                        }
+                        for(nlohmann::json::size_type i = 0; i < std::min(wDK->size(), wDV->size()); i++) {
+                            auto &wDKi = wDK->at(i);
+                            auto &wDVi = wDV->at(i);
+                            if(wDKi.is_number_integer() && wDVi.is_string()) {
+                                qint64 id = wDKi.get<qint64>();
+                                QString word = QString::fromUtf8(wDVi.get<std::string_view>());
+                                auto *dDKi = descMap.value(id);
+                                if(dDKi == nullptr) {
+                                    if(!this->upsertDictionary(
+                                        id,
+                                        "??? ADD NOTES HERE ???",
+                                        beforeUserDefaultMode.value_or(static_cast<qint64>(Spacing::Space)),
+                                        afterUserDefaultMode.value_or(static_cast<qint64>(Spacing::Newline)),
+                                        false
+                                    )) {
+                                        return false;
+                                    }
+                                } else {
+                                    auto desc = dDKi->find("desc");
+                                    auto formatMode = dDKi->find("formatMode");
+                                    auto formatModeAfter = dDKi->find("formatModeAfter");
+                                    auto breakOnDouble = dDKi->find("breakOnDouble");
+                                    if(!this->upsertDictionary(
+                                        id,
+                                        QString::fromUtf8(desc != dDKi->end() && desc->is_string() ? desc->get<std::string_view>() : "??? ADD NOTES HERE ???"),
+                                        formatMode != dDKi->end() && formatMode->is_number_integer() ? formatMode->get<qint64>() : beforeUserDefaultMode.value_or(static_cast<qint64>(Spacing::Space)),
+                                        formatModeAfter != dDKi->end() && formatModeAfter->is_number_integer() ? formatModeAfter->get<qint64>() : afterUserDefaultMode.value_or(static_cast<qint64>(Spacing::Newline)),
+                                        breakOnDouble != dDKi->end() && breakOnDouble->is_boolean() ? breakOnDouble->get<bool>() : false
+                                    )) {
+                                        return false;
+                                    }
+                                }
+                                if(!this->insertTranslationIfDifferent(id, importTime, word)) {
+                                    return false;
+                                }
+                            } else {
+                                qWarning() << "Failed to typecheck wordDict[\"keys\"] or wordDict[\"values\"] entry" << i;
+                            }
+                        }
+                    } else {
+                        qWarning() << "Failed to traverse wordDict[\"values\"].";
+                    }
+                } else {
+                    qWarning() << "Failed to traverse wordDict[\"keys\"].";
+                }
+            } else {
+                qWarning() << "Failed to traverse wordDict.";
+            }
+            return true;
+        })) {
+            qWarning() << "Failed to import dictionary.";
+        }
+    } else {
+        qWarning() << "Failed to open file.";
+    }
+}
+
+// void Dictionary::export_json_dictionary(const QString &fileName, bool overwrite) {
+//     QFile dict(fileName);
+//     if(dict.open(QIODevice::ReadWrite)) {
+//     } else {
+//     }
+// }
 
 bool Dictionary::upsertDictionary(qint64 signal, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble) {
     return this->db->getConn().exec(this->prepUpsertDictionary, {

@@ -49,6 +49,9 @@ public:
     QString translateSimple(qint64 signal);
     QString translateSimple(QSpan<const qint64> signalz);
 
+    void import_json_dictionary(const QString &fileName);
+    // void export_json_dictionary(const QString &fileName, bool overwrite);
+
     // FIXME privatize (need to provide Symbolizer and Desymbolizer)
     Fe56ShadowDictionary *fe56Dictionary;
 
