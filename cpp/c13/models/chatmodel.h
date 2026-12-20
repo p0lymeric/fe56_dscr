@@ -16,6 +16,7 @@ public:
     ~ChatModel();
 
     void init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect);
+    void loadHistory(int limit);
 
     QSpan<const DscrTransmissionDbLinked> getChatMessages() const;
 

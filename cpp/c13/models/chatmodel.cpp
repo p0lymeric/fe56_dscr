@@ -16,8 +16,10 @@ void ChatModel::init(TransmissionProcessor *pTp, Dictionary *pDictionary, const 
     QObject::connect(this->tp, &TransmissionProcessor::dscrTransmissionReceivedSentEcho, this, &ChatModel::onTransmissionProcessorDscrTransmissionReceivedSentEcho);
     QObject::connect(this->tp, &TransmissionProcessor::dscrTransmissionReceived, this, &ChatModel::onTransmissionProcessorDscrTransmissionReceived);
     QObject::connect(this->dictionary, &Dictionary::dataChanged, this, &ChatModel::onDictionaryDataChanged);
+}
 
-    this->chatMessages = tp->getDbTransmissions(encKeySelect, 128);
+void ChatModel::loadHistory(int limit) {
+    this->chatMessages = tp->getDbTransmissions(this->encKeySelect, limit);
     emit this->retranslateAll();
 }
 

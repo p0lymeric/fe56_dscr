@@ -1,7 +1,6 @@
 #pragma once
 
 #include "maincore.h"
-#include "models/chatmodel.h"
 #include "models/dictionarytablemodel.h"
 #include "models/dictionarytablefilterproxymodel.h"
 #include "widgets/glorpviewer.h"
@@ -31,8 +30,6 @@ private slots:
     void onDscrClientCallSignsChanged(const QDateTime &time, const QVector<qint64> &callSigns);
 
 private:
-    void pushToChatBrowser(const DscrTransmissionDbLinked &trns, QTextBrowser *browser);
-    void deleteFromChatBrowser(qint64 msgId, QTextBrowser *browser);
     bool eventFilterChatBrowser(QTextBrowser *browser, QEvent *event);
     bool selectDictionaryEntry(qint64 id);
 
@@ -45,9 +42,6 @@ private:
     GlOrPViewer instantGlorp;
     MaMusicPlayer myMusicPlayer{32};
     MaMusicPlayer leitmotifPlayer{32};
-    // TODO temp for reacting to dictionary updates
-    ChatModel chatModelUnenc;
-    ChatModel chatModelAll;
     // TODO loose message editor state
     QVector<qint64> signalsToSend;
     bool canSend;
