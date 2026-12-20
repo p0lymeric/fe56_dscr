@@ -210,6 +210,7 @@ bool Dictionary::relink(qint64 signal, qint64 signalTo) {
     fe56_dictionary_add(this->fe56Dictionary, signalTo, reinterpret_cast<const uint8_t*>(wordUtf8.data()), wordUtf8.size(), formatting);
 
     emit this->dataChanged(flatIdx, flatIdx);
+    emit this->relinked(signal, signalTo);
     return true;
 }
 
@@ -273,6 +274,7 @@ bool Dictionary::rename(qint64 signal, const QString &word) {
     fe56_dictionary_add(this->fe56Dictionary, signal, reinterpret_cast<const uint8_t*>(wordUtf8.data()), wordUtf8.size(), formatting);
 
     emit this->dataChanged(flatIdx, flatIdx);
+    emit this->renamed(signal, word);
     return true;
 }
 

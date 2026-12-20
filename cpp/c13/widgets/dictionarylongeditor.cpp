@@ -10,6 +10,26 @@ DictionaryLongEditor::DictionaryLongEditor(QWidget *parent)
     QObject::connect(this->ui->revertButton, &QAbstractButton::clicked, this, &DictionaryLongEditor::onRevertButtonClicked);
 }
 
+void DictionaryLongEditor::init(Dictionary *pDictionary) {
+    QObject::connect(pDictionary, &Dictionary::relinked, this, &DictionaryLongEditor::onDictionaryRelinked);
+    QObject::connect(pDictionary, &Dictionary::renamed, this, &DictionaryLongEditor::onDictionaryRenamed);
+
+    QObject::connect(this, &DictionaryLongEditor::saveButtonClicked, this, [this, pDictionary](qint64 origSignal, const Definition &def) {
+        pDictionary->reannotate(origSignal, def.desc, static_cast<int>(def.formatBefore), static_cast<int>(def.formatAfter), def.breakOnDouble);
+        if(def.word != "") {
+            pDictionary->rename(origSignal, def.word);
+        }
+        if(origSignal != def.signal) {
+            pDictionary->relink(origSignal, def.signal);
+        }
+        // FIXME selectively reload via signal like above
+        // currently Dictionary will write back new ID and signal but not formatting attributes or description
+        if(auto defNew = pDictionary->getDefinition(def.signal); defNew.has_value()) {
+            this->load(*defNew);
+        }
+    });
+}
+
 void DictionaryLongEditor::load(const Definition &rDef) {
     this->def = rDef;
     this->revert();
@@ -96,6 +116,20 @@ void DictionaryLongEditor::onSaveButtonClicked(bool /*checked*/) {
         if(ok) {
             emit this->saveButtonClicked(this->def->signal, newDef);
         }
+    }
+}
+
+void DictionaryLongEditor::onDictionaryRelinked(qint64 signal, qint64 signalTo) {
+    if(this->def.has_value() && this->def->signal == signal) {
+        this->def->signal = signalTo;
+        this->ui->signalEdit->setText(QString::number(signalTo));
+    }
+}
+
+void DictionaryLongEditor::onDictionaryRenamed(qint64 signal, const QString &word) {
+    if(this->def.has_value() && this->def->signal == signal) {
+        this->def->word = word;
+        this->ui->wordEdit->setText(this->def->word);
     }
 }
 

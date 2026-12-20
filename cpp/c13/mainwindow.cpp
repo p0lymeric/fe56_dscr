@@ -70,6 +70,7 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     this->dictionaryTableModel.init(&this->core->dictionary); // run before setting dictionaryTable model
     this->dictionaryModel.setSourceModel(&this->dictionaryTableModel);
     this->dictionaryModel.setFilterCaseSensitivity(Qt::CaseInsensitive);
+    this->dictionaryModel.sort(0, Qt::DescendingOrder);
     this->ui->dictionaryTable->setModel(&this->dictionaryModel);
     this->ui->dictionaryTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     this->ui->dictionaryTable->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -150,18 +151,7 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
         }
     });
 
-    QObject::connect(this->ui->dictionaryLongEditor, &DictionaryLongEditor::saveButtonClicked, this, [this](qint64 origSignal, const Definition &def) {
-        this->core->dictionary.reannotate(origSignal, def.desc, static_cast<int>(def.formatBefore), static_cast<int>(def.formatAfter), def.breakOnDouble);
-        if(def.word != "") {
-            this->core->dictionary.rename(origSignal, def.word);
-        }
-        if(origSignal != def.signal) {
-            this->core->dictionary.relink(origSignal, def.signal);
-        }
-        if(auto defNew = this->core->dictionary.getDefinition(def.signal); defNew.has_value()) {
-            this->ui->dictionaryLongEditor->load(*defNew);
-        }
-    });
+    this->ui->dictionaryLongEditor->init(&this->core->dictionary);
 
     this->chatModelUnenc.init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, false, false, 0 });
     this->chatModelAll.init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, true, false, 0 });

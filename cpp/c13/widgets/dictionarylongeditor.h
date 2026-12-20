@@ -16,6 +16,8 @@ public:
     explicit DictionaryLongEditor(QWidget *parent = nullptr);
     ~DictionaryLongEditor();
 
+    void init(Dictionary *pDictionary);
+
     void load(const Definition &rDef);
     void revert();
     void clear();
@@ -27,6 +29,8 @@ signals:
 private slots:
     void onRevertButtonClicked(bool checked = false);
     void onSaveButtonClicked(bool checked = false);
+    void onDictionaryRelinked(qint64 signal, qint64 signalTo);
+    void onDictionaryRenamed(qint64 signal, const QString &word);
 
 private:
     Ui::DictionaryLongEditor *ui;

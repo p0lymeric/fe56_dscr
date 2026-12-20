@@ -56,10 +56,14 @@ public:
     Fe56ShadowDictionary *fe56Dictionary;
 
 signals:
-    // For DictionaryTableModel
+    // For DictionaryTableModel/ChatModel
     void dataChanged(qsizetype flatIdxStart, qsizetype flatIdxEndIncl);
+    // For DictionaryTableModel
     void beginInsertRows(qsizetype flatIdxStart, qsizetype flatIdxEndIncl);
     void endInsertRows();
+    // For DictionaryLongEditor
+    void relinked(qint64 signal, qint64 signalTo);
+    void renamed(qint64 signal, const QString &word);
 
 private:
     bool upsertDictionary(qint64 signal, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble);
