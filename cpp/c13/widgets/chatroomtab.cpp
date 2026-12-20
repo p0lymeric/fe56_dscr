@@ -2,7 +2,10 @@
 #include "widgets/usertextformatproperty.h"
 
 #include <QScrollBar>
+#include <QString>
+#include <QStringList>
 #include <QTextBlock>
+#include <QVariant>
 
 ChatroomTab::ChatroomTab(QWidget *parent) :
     QWidget(parent),
@@ -59,6 +62,50 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
 
 QTextBrowser *ChatroomTab::getChatBrowser() {
     return &this->chatBrowser;
+}
+
+QString ChatroomTab::getTabName() {
+    // showUnkeyed showAllKeyed showKeyed
+    //           0            0         0 (blank string, pathological)
+    //           1            0         0 NONE /enc
+    //           0            1         0 ALL /enc
+    //           1            1         0 /all
+    //           0            0         1 word0
+    //           1            0         1 NONE /enc , word0
+    //           0            1         1 ALL /enc (redundant)
+    //           1            1         1 /all (redundant)
+    if(this->encKeySelect.showAllKeyed) {
+        if(this->encKeySelect.showUnkeyed) {
+            // /all
+            return this->dictionary->translateSimple(DscrSpecialEncrypted::Symbol::SkeletonKey);
+        } else {
+            // ALL /enc
+            return this->dictionary->translateSimple({ -110, DscrSpecialEncrypted::Symbol::EncryptedMessage });
+        }
+    } else {
+        QStringList builder;
+        if(this->encKeySelect.showUnkeyed) {
+            // NONE /enc
+            builder.append(this->dictionary->translateSimple({ -111, DscrSpecialEncrypted::Symbol::EncryptedMessage }));
+        }
+        if(this->encKeySelect.showKeyed) {
+            // word0
+            builder.append(this->dictionary->translateSimple(this->encKeySelect.encKey));
+        }
+        // " , "
+        return builder.join(" " + this->dictionary->translateSimple(-3) + " ");
+    }
+}
+
+QString ChatroomTab::getTabNameQTabWidgetEscaped() {
+    // https://doc.qt.io/qt-6/qtabwidget.html
+    // If the provided text contains an ampersand character ('&'), a shortcut is automatically created for it. [...] (to display an actual ampersand, use '&&').
+    return this->getTabName().replace("&", "&&");
+}
+
+QString ChatroomTab::getTabNameQMainWindowEscaped() {
+    // https://doc.qt.io/qt-6/qwidget.html
+    return this->getTabName().replace("[*]", "[*][*]");
 }
 
 void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {

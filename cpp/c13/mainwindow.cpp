@@ -86,6 +86,13 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
 
     QObject::connect(&this->core->dictionary, &Dictionary::dataChanged, this, [this](qsizetype /*flatIdxStart*/, qsizetype /*flatIdxEndIncl*/) {
         this->onMessageEditorTextChanged();
+        for(int i = 0; i < this->ui->tabWidget->count(); i++) {
+            if(auto *room = qobject_cast<ChatroomTab *>(this->ui->tabWidget->widget(i))) {
+                this->ui->tabWidget->setTabText(i, room->getTabNameQTabWidgetEscaped());
+            }
+        }
+        ChatroomTab *room = qobject_cast<ChatroomTab *>(this->ui->tabWidget->currentWidget());
+        this->setWindowTitle(room != nullptr ? room->getTabNameQMainWindowEscaped() : "");
     });
 
     QObject::connect(this->ui->dictionaryTable->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &current, const QModelIndex &/*previous*/) {
@@ -98,21 +105,26 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
 
     this->ui->dictionaryLongEditor->init(&this->core->dictionary);
 
+    QObject::connect(this->ui->tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
+        ChatroomTab *room = qobject_cast<ChatroomTab *>(this->ui->tabWidget->widget(index));
+        this->setWindowTitle(room != nullptr ? room->getTabNameQMainWindowEscaped() : "");
+    });
+
     // ChatroomTab instance allocations will become owned by the tab widget
     ChatroomTab *chatroomUnenc = new ChatroomTab;
     chatroomUnenc->getChatBrowser()->viewport()->installEventFilter(this);
     chatroomUnenc->init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, false, false, 0 });
-    this->ui->tabWidget->addTab(chatroomUnenc, "NONE");
+    this->ui->tabWidget->addTab(chatroomUnenc, chatroomUnenc->getTabNameQTabWidgetEscaped());
 
     ChatroomTab *chatroomAll = new ChatroomTab;
     chatroomAll->getChatBrowser()->viewport()->installEventFilter(this);
     chatroomAll->init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, true, false, 0 });
-    this->ui->tabWidget->addTab(chatroomAll, "ALL");
+    this->ui->tabWidget->addTab(chatroomAll, chatroomAll->getTabNameQTabWidgetEscaped());
 
     ChatroomTab *chatroom7070 = new ChatroomTab;
     chatroom7070->getChatBrowser()->viewport()->installEventFilter(this);
     chatroom7070->init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { false, false, true, 7070 });
-    this->ui->tabWidget->addTab(chatroom7070, "7070");
+    this->ui->tabWidget->addTab(chatroom7070, chatroom7070->getTabNameQTabWidgetEscaped());
 
     this->core->dscrClient.register_(this->core->settings.getInt64("dscrClient.callsign", 01445), false);
     this->core->dscrClient.open(QUrl(this->core->settings.getQString("dscrClient.url", "wss://dscr-relay.dixonary.co.uk")), true);

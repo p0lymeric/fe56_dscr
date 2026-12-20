@@ -19,6 +19,10 @@ public:
     void init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect);
     QTextBrowser *getChatBrowser();
 
+    QString getTabName();
+    QString getTabNameQTabWidgetEscaped();
+    QString getTabNameQMainWindowEscaped();
+
 private:
     void pushToChatBrowser(const DscrTransmissionDbLinked &trns);
     void deleteFromChatBrowser(qint64 msgId);

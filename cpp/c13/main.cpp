@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QLockFile>
 #include <QMessageBox>
 #include <QMutex>
@@ -46,6 +47,8 @@ static void loadQrcFonts() {
 
 int main(int argc, char *argv[]) {
     QApplication a(argc, argv);
+
+    QGuiApplication::setApplicationDisplayName("C13");
 
     // TODO portable or AppData/XDG_DATA_HOME/Application Support
     QDir appDataRoot(QCoreApplication::applicationDirPath());
