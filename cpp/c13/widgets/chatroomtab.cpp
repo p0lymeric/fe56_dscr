@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTextBlock>
+#include <QTextFormat>
 #include <QVariant>
 
 ChatroomTab::ChatroomTab(QWidget *parent) :
@@ -143,9 +144,17 @@ void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {
     callsignFormat.setFontWeight(QFont::Bold);
     callsignFormat.setProperty(UserTextFormatProperty::Callsign, trns.msg.from);
 
+    QTextCharFormat channelFormat;
+    QBrush brush3(QColor(17, 124, 173), Qt::SolidPattern);
+    channelFormat.setForeground(brush3);
+    // channelFormat.setFontWeight(QFont::Medium);
+    if(trns.encKey.has_value()) {
+        channelFormat.setProperty(UserTextFormatProperty::SignalIdqint64, *trns.encKey);
+    }
+
     QTextCharFormat messageFormat;
-    QBrush brush3(QColor(202, 69, 209), Qt::SolidPattern);
-    // QBrush brush3(DscrCallsign::calcCanonicalColour(trns.msg.from), Qt::SolidPattern);
+    QBrush brush4(QColor(202, 69, 209), Qt::SolidPattern);
+    // QBrush brush4(DscrCallsign::calcCanonicalColour(trns.msg.from), Qt::SolidPattern);
     // messageFormat.setForeground(brush3);
 
     QTextCursor cur(this->chatBrowser.document());
@@ -158,6 +167,10 @@ void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {
     cur.insertText(trns.msg.sequenceNum.has_value() ? QString::number(*trns.msg.sequenceNum).rightJustified(3, '0') : "???", sequenceFormat);
     cur.insertText("  ");
     cur.insertText(QString::number(trns.msg.from, 8).rightJustified(4, '0'), callsignFormat);
+    if(trns.encKey.has_value() && (this->encKeySelect.showUnkeyed || this->encKeySelect.showAllKeyed)) {
+        cur.insertText(" ");
+        cur.insertText(this->dictionary->translateSimple(*trns.encKey), channelFormat);
+    }
 
     for(qsizetype i = 0; i < trns.specSequences.size(); i++) {
         if(std::holds_alternative<DscrSpecialPlot>(trns.specSequences[i].attachment)) {
@@ -168,7 +181,7 @@ void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {
             linkFormat.setFontUnderline(true);
 
             cur.insertBlock(messageBlockFormat);
-            cur.insertText(this->dictionary->translateSimple({-53, -163}), linkFormat); // PLOT SEE
+            cur.insertText(this->dictionary->translateSimple({DscrSpecialPlot::Symbol::Plot, -163}), linkFormat); // PLOT SEE
         } else if(std::holds_alternative<DscrSpecialMusic>(trns.specSequences[i].attachment)) {
             QTextCharFormat linkFormat;
             linkFormat.setProperty(UserTextFormatProperty::Music, QVariant::fromValue(std::get<DscrSpecialMusic>(trns.specSequences[i].attachment)));
@@ -177,15 +190,19 @@ void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {
             linkFormat.setFontUnderline(true);
 
             cur.insertBlock(messageBlockFormat);
-            cur.insertText(this->dictionary->translateSimple({-577, -332}), linkFormat); // music hear
+            cur.insertText(this->dictionary->translateSimple({DscrSpecialMusic::Symbol::Music, -332}), linkFormat); // music hear
         }
 
     }
 
     cur.insertBlock(messageBlockFormat);
+    // perhaps better to trim in all views because we display encKey in the header
+    // bool trimLeadingEncKey = trns.encKey.has_value() && trns.msg.symbols.size() >= 2 && !(this->encKeySelect.showUnkeyed || this->encKeySelect.showAllKeyed);
+    bool trimLeadingEncKey = trns.encKey.has_value() && trns.msg.symbols.size() >= 2;
+    QSpan<const qint64> symbols = QSpan<const qint64>(trns.msg.symbols).subspan(trimLeadingEncKey ? 2 : 0);
     // TODO make configurable
     Fe56DesymbolizerConfig config = { true };
-    Fe56RDesymbolized desym = fe56_reformatter_desymbolize(&config, this->dictionary->fe56Dictionary, trns.msg.symbols.constData(), trns.msg.symbols.size());
+    Fe56RDesymbolized desym = fe56_reformatter_desymbolize(&config, this->dictionary->fe56Dictionary, symbols.data(), symbols.size());
     QByteArrayView desymUtf8(desym.text.ptr, desym.text.size);
     for(uintptr_t i = 0; i < desym.traces.size; i++) {
         Fe56DesymbolizerTrace *trace = &desym.traces.ptr[i];
