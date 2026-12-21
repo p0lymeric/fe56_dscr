@@ -7,10 +7,11 @@ ChatModel::ChatModel(QObject *parent) : QObject(parent) {
 
 ChatModel::~ChatModel() {}
 
-void ChatModel::init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect) {
+void ChatModel::init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect, qsizetype vLimit) {
     this->tp = pTp;
     this->dictionary = pDictionary;
     this->encKeySelect = rEncKeySelect;
+    this->limit = vLimit;
 
     QObject::connect(this->tp, &TransmissionProcessor::dscrTransmissionSent, this, &ChatModel::onTransmissionProcessorDscrTransmissionSent);
     QObject::connect(this->tp, &TransmissionProcessor::dscrTransmissionReceivedSentEcho, this, &ChatModel::onTransmissionProcessorDscrTransmissionReceivedSentEcho);
@@ -18,8 +19,13 @@ void ChatModel::init(TransmissionProcessor *pTp, Dictionary *pDictionary, const 
     QObject::connect(this->dictionary, &Dictionary::dataChanged, this, &ChatModel::onDictionaryDataChanged);
 }
 
-void ChatModel::loadHistory(int limit) {
-    this->chatMessages = tp->getDbTransmissions(this->encKeySelect, limit);
+void ChatModel::loadHistory() {
+    this->chatMessages = tp->getDbTransmissions(this->encKeySelect, this->limit);
+    emit this->retranslateAll();
+}
+
+void ChatModel::loadHistory(qsizetype vLimit) {
+    this->chatMessages = tp->getDbTransmissions(this->encKeySelect, this->limit == 0 ? vLimit : std::min(this->limit, vLimit));
     emit this->retranslateAll();
 }
 
@@ -33,6 +39,11 @@ void ChatModel::onTransmissionProcessorDscrTransmissionSent(const DscrTransmissi
         (this->encKeySelect.showAllKeyed && trns.encKey.has_value()) ||
         (this->encKeySelect.showKeyed && trns.encKey.has_value() && encKeySelect.encKey == *trns.encKey)
     ) {
+        if(this->limit > 0 && this->chatMessages.size() == this->limit) {
+            qint64 removedId = this->chatMessages.front().msgId;
+            emit this->removeChatMessage(removedId, true);
+            this->chatMessages.pop_front();
+        }
         this->chatMessages.append(trns);
         emit this->appendChatMessage(trns);
     }
@@ -44,7 +55,7 @@ void ChatModel::onTransmissionProcessorDscrTransmissionReceivedSentEcho(qint64 m
     });
     if(it != this->chatMessages.end() && it->msgId == msgId) {
         this->chatMessages.erase(it);
-        emit this->removeChatMessage(msgId);
+        emit this->removeChatMessage(msgId, false);
     }
 }
 
@@ -54,6 +65,11 @@ void ChatModel::onTransmissionProcessorDscrTransmissionReceived(const DscrTransm
         (this->encKeySelect.showAllKeyed && trns.encKey.has_value()) ||
         (this->encKeySelect.showKeyed && trns.encKey.has_value() && encKeySelect.encKey == *trns.encKey)
     ) {
+        if(this->limit > 0 && this->chatMessages.size() == this->limit) {
+            qint64 removedId = this->chatMessages.front().msgId;
+            emit this->removeChatMessage(removedId, true);
+            this->chatMessages.pop_front();
+        }
         this->chatMessages.append(trns);
         emit this->appendChatMessage(trns);
     }

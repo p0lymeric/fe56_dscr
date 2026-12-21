@@ -15,8 +15,10 @@ public:
     explicit ChatModel(QObject *parent = nullptr);
     ~ChatModel();
 
-    void init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect);
-    void loadHistory(int limit);
+    void init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect, qsizetype vLimit);
+
+    void loadHistory();
+    void loadHistory(qsizetype vLimit);
 
     QSpan<const DscrTransmissionDbLinked> getChatMessages() const;
 
@@ -28,13 +30,15 @@ public slots:
 
 signals:
     void appendChatMessage(const DscrTransmissionDbLinked &trns);
-    void removeChatMessage(qint64 msgId);
+    void removeChatMessage(qint64 msgId, bool scanForwardHint);
     void retranslateAll();
 
 private:
     TransmissionProcessor *tp;
     Dictionary *dictionary;
     EncKeySelect encKeySelect;
+
+    qsizetype limit;
 
     QVector<DscrTransmissionDbLinked> chatMessages;
 };

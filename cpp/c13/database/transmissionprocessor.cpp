@@ -56,7 +56,7 @@ bool TransmissionProcessor::init(Database *pDb, Settings *pSettings) {
     return true;
 }
 
-QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncKeySelect encKeySelect, int limit, qint64 wsMessageIdBefore) {
+QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncKeySelect encKeySelect, qint64 limit, qint64 wsMessageIdBefore) {
     QVector<DscrTransmissionDbLinked> results;
 
     QStringList encKeyWhereOrFragments;
@@ -155,7 +155,7 @@ QVector<DscrTransmissionDbLinked> TransmissionProcessor::getDbTransmissions(EncK
     return results;
 }
 
-QVector<DscrTransmission> TransmissionProcessor::getDbRxTransmissions(int limit) {
+QVector<DscrTransmission> TransmissionProcessor::getDbRxTransmissions(qint64 limit) {
     QVector<DscrTransmission> results;
 
     SqliteConnWrapper &conn = this->db->getConn();

@@ -33,7 +33,7 @@ public:
 
     bool init(Database *pDb, Settings *pSettings);
 
-    QVector<DscrTransmissionDbLinked> getDbTransmissions(EncKeySelect encKeySelect, int limit, qint64 wsMessageIdBefore = std::numeric_limits<qint64>::max());
+    QVector<DscrTransmissionDbLinked> getDbTransmissions(EncKeySelect encKeySelect, qint64 limit, qint64 wsMessageIdBefore = std::numeric_limits<qint64>::max());
 
 public slots:
     void onWsMessageLogConnected(const QDateTime &time, qint64 sessionId);
@@ -51,7 +51,7 @@ private:
     static constexpr int MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED = 16;
     static constexpr int MAX_M_MSG_IN_TX_UNMATCHED_BUFFER = 16;
 
-    QVector<DscrTransmission> getDbRxTransmissions(int limit);
+    QVector<DscrTransmission> getDbRxTransmissions(qint64 limit);
 
     bool processMessage(
         std::optional<qint64> &desiredCallsign,

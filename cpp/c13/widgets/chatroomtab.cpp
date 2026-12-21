@@ -1,6 +1,7 @@
 #include "widgets/chatroomtab.h"
 #include "widgets/usertextformatproperty.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QScrollBar>
 #include <QString>
 #include <QStringList>
@@ -29,8 +30,8 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
     QObject::connect(&this->chatModel, &ChatModel::appendChatMessage, this, [this](const DscrTransmissionDbLinked &trns) {
         this->pushToChatBrowser(trns);
     });
-    QObject::connect(&this->chatModel, &ChatModel::removeChatMessage, this, [this](qint64 msgId) {
-        this->deleteFromChatBrowser(msgId);
+    QObject::connect(&this->chatModel, &ChatModel::removeChatMessage, this, [this](qint64 msgId, bool scanForwardHint) {
+        this->deleteFromChatBrowser(msgId, scanForwardHint);
     });
 
     QObject::connect(&this->chatModel, &ChatModel::retranslateAll, this, [this]() {
@@ -57,8 +58,8 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
         }
     });
 
-    this->chatModel.init(pTp, pDictionary, rEncKeySelect);
-    this->chatModel.loadHistory(128);
+    this->chatModel.init(pTp, pDictionary, rEncKeySelect, 512);
+    this->chatModel.loadHistory();
 }
 
 QTextBrowser *ChatroomTab::getChatBrowser() {
@@ -235,34 +236,80 @@ void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {
     }
 }
 
-void ChatroomTab::deleteFromChatBrowser(qint64 msgId) {
+void ChatroomTab::deleteFromChatBrowser(qint64 msgId, bool scanForwardHint) {
     bool foundMsgId = false;
     int startPos = -1;
     int endPos = -1;
-    for(auto block = this->chatBrowser.document()->lastBlock(); block.isValid(); block = block.previous()) {
-        QVariant msgIdProp = block.blockFormat().property(UserTextFormatProperty::MessageIdqint64);
-        if(msgIdProp.isValid()) {
-            qint64 blockMsgId = msgIdProp.toLongLong();
-            if(!foundMsgId && blockMsgId == msgId) {
-                foundMsgId = true;
-                startPos = block.position() - 1;
-                endPos = block.position() + block.length() - 1;
-            } else if(foundMsgId && blockMsgId == msgId) {
-                startPos = block.position() - 1;
-            } else if(foundMsgId && blockMsgId != msgId) {
-                break;
-            } else if(blockMsgId < msgId) {
-                break;
+    QTextBlock startBlock;
+    QTextBlock endBlock;
+    if(scanForwardHint) {
+        for(auto block = this->chatBrowser.document()->firstBlock(); block.isValid(); block = block.next()) {
+            QVariant msgIdProp = block.blockFormat().property(UserTextFormatProperty::MessageIdqint64);
+            if(msgIdProp.isValid()) {
+                qint64 blockMsgId = msgIdProp.toLongLong();
+                if(!foundMsgId && blockMsgId == msgId) {
+                    foundMsgId = true;
+                    startPos = block.position() - 1;
+                    endPos = block.position() + block.length() - 1;
+                    startBlock = block;
+                    endBlock = block;
+                } else if(foundMsgId && blockMsgId == msgId) {
+                    endPos = block.position() + block.length() - 1;
+                    endBlock = block;
+                } else if(foundMsgId && blockMsgId != msgId) {
+                    break;
+                } else if(blockMsgId > msgId) {
+                    break;
+                }
+            }
+        }
+    } else {
+        for(auto block = this->chatBrowser.document()->lastBlock(); block.isValid(); block = block.previous()) {
+            QVariant msgIdProp = block.blockFormat().property(UserTextFormatProperty::MessageIdqint64);
+            if(msgIdProp.isValid()) {
+                qint64 blockMsgId = msgIdProp.toLongLong();
+                if(!foundMsgId && blockMsgId == msgId) {
+                    foundMsgId = true;
+                    startPos = block.position() - 1;
+                    endPos = block.position() + block.length() - 1;
+                    startBlock = block;
+                    endBlock = block;
+                } else if(foundMsgId && blockMsgId == msgId) {
+                    startPos = block.position() - 1;
+                    startBlock = block;
+                } else if(foundMsgId && blockMsgId != msgId) {
+                    break;
+                } else if(blockMsgId < msgId) {
+                    break;
+                }
             }
         }
     }
     if(!foundMsgId) {
         return;
     }
+
+    QAbstractTextDocumentLayout *layout = this->chatBrowser.document()->documentLayout();
+    // FIXME we could also be scrolled partially above the block to be deleted
+    qreal deleteTop = layout->blockBoundingRect(startBlock).top();
+    QTextBlock anchor = endBlock.next();
+    qreal anchorPositionBefore = anchor.isValid() ? layout->blockBoundingRect(anchor).top() : 0;
+
+    QScrollBar *vBar = this->chatBrowser.verticalScrollBar();
+    int vBarOldPosition = vBar->value();
+    bool vBarOldAtBottom = vBarOldPosition == vBar->maximum();
+
     QTextCursor cur(this->chatBrowser.document());
     cur.beginEditBlock();
     cur.setPosition(startPos);
     cur.setPosition(endPos, QTextCursor::KeepAnchor);
     cur.removeSelectedText();
     cur.endEditBlock();
+
+    // Try to reposition the scroll bar to compensate for the deletion
+    if(vBarOldAtBottom) {
+        vBar->setValue(vBar->maximum());
+    } else if(anchor.isValid() && deleteTop < vBarOldPosition) {
+        vBar->setValue(vBarOldPosition - qRound(anchorPositionBefore - layout->blockBoundingRect(anchor).top()));
+    }
 }

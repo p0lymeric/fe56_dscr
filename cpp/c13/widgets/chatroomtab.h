@@ -25,7 +25,7 @@ public:
 
 private:
     void pushToChatBrowser(const DscrTransmissionDbLinked &trns);
-    void deleteFromChatBrowser(qint64 msgId);
+    void deleteFromChatBrowser(qint64 msgId, bool scanForwardHint);
 
     TransmissionProcessor *tp;
     Dictionary *dictionary;
