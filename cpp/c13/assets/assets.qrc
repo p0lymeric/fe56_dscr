@@ -20,7 +20,4 @@
         <file alias="blinn_phong_frag.glsl">shaders/blinn_phong_frag.glsl</file>
         <file alias="blinn_phong_vertex.glsl">shaders/blinn_phong_vertex.glsl</file>
     </qresource>
-    <qresource prefix="/meshes">
-        <file alias="icosphere4.obj">meshes/icosphere4.obj</file>
-    </qresource>
 </RCC>

@@ -1,4 +1,6 @@
 #include "widgets/glorpviewer.h"
+#include "widgets/mesh_cube.h"
+#include "widgets/mesh_icosphere.h"
 #include "protocol/dscrtypes.h"
 
 #include <array>
@@ -18,60 +20,6 @@ GlOrPViewer::GlOrPViewer(QWidget *parent) : QOpenGLWidget{parent} {
 GlOrPViewer::~GlOrPViewer() {
     this->cleanup();
 }
-
-static const GLfloat UNIT_CUBE_GL_VERTICES[24 * 6] = {
-    // +X
-    1, -1, -1, 1, 0, 0,
-    1, 1, -1, 1, 0, 0,
-    1, 1, 1, 1, 0, 0,
-    1, -1, 1, 1, 0, 0,
-    // -X
-    -1, -1, -1, -1, 0, 0,
-    -1, -1, 1, -1, 0, 0,
-    -1, 1, 1, -1, 0, 0,
-    -1, 1, -1, -1, 0, 0,
-    // +Y
-    -1, 1, -1, 0, 1, 0,
-    -1, 1, 1, 0, 1, 0,
-    1, 1, 1, 0, 1, 0,
-    1, 1, -1, 0, 1, 0,
-    // -Y
-    -1, -1, -1, 0, -1, 0,
-    1, -1, -1, 0, -1, 0,
-    1, -1, 1, 0, -1, 0,
-    -1, -1, 1, 0, -1, 0,
-    // +Z
-    -1, -1, 1, 0, 0, 1,
-    1, -1, 1, 0, 0, 1,
-    1, 1, 1, 0, 0, 1,
-    -1, 1, 1, 0, 0, 1,
-    // -Z
-    -1, -1, -1, 0, 0, -1,
-    -1, 1, -1, 0, 0, -1,
-    1, 1, -1, 0, 0, -1,
-    1, -1, -1, 0, 0, -1,
-};
-
-static const GLuint UNIT_CUBE_GL_INDICES[36] = {
-    // +X
-    0,  1,  2,
-    0,  2,  3,
-    // -X
-    4,  5,  6,
-    4,  6,  7,
-    // +Y
-    8,  9, 10,
-    8, 10, 11,
-    // -Y
-    12, 13, 14,
-    12, 14, 15,
-    // +Z
-    16, 17, 18,
-    16, 18, 19,
-    // -Z
-    20, 21, 22,
-    20, 22, 23,
-};
 
 static GLubyte lerp(GLubyte start, GLubyte end, float mix) {
     return std::lround(float(start) * (1.0f - mix) + float(end) * mix);
@@ -260,43 +208,16 @@ void GlOrPViewer::initializeGL() {
     m_program->addShaderFromSourceFile(QOpenGLShader::Fragment, ":/shaders/blinn_phong_frag.glsl");
     m_program->link();
 
-    QVector<GLfloat> vertices;
-    QVector<GLuint> indices;
-
-    // Parser hardcoded specifically for reading a Blender-exported obj file with no normal or UV data
-    QFile icoSphFile(":/meshes/icosphere4.obj");
-    if(icoSphFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        while(!icoSphFile.atEnd()) {
-            auto line = icoSphFile.readLine().simplified().split(' ');
-            if(line[0] == "v") {
-                // stride = 24, offset = 0
-                vertices.append(line[1].toFloat());
-                vertices.append(line[2].toFloat());
-                vertices.append(line[3].toFloat());
-                // offset = 3
-                // For the case of a unit icosphere, normal is equal to position
-                vertices.append(line[1].toFloat());
-                vertices.append(line[2].toFloat());
-                vertices.append(line[3].toFloat());
-            } else if(line[0] == "f") {
-                indices.append(line[1].toInt() - 1);
-                indices.append(line[2].toInt() - 1);
-                indices.append(line[3].toInt() - 1);
-            }
-        }
-        icoSphFile.close();
-    }
-
     initializeMeshInstanceCollection(
         this->m_spheres,
         m_program,
-        vertices.data(),
-        // static_cast is safe as the loaded mesh is a trusted input
-        static_cast<int>(vertices.size() * sizeof(GLfloat)),
-        indices.data(),
-        static_cast<int>(indices.size() * sizeof(GLuint)),
-        indices.size()
+        UNIT_ICOSPHERE4_GL_VERTICES,
+        sizeof(UNIT_ICOSPHERE4_GL_VERTICES),
+        UNIT_ICOSPHERE4_GL_INDICES,
+        sizeof(UNIT_ICOSPHERE4_GL_INDICES),
+        sizeof(UNIT_ICOSPHERE4_GL_INDICES) / sizeof(GLuint)
     );
+
     initializeMeshInstanceCollection(
         this->m_cubes,
         m_program,
