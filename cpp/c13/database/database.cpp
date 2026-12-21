@@ -1,6 +1,7 @@
 #include "database/database.h"
 
 #include <QFile>
+#include <QByteArray>
 
 // public
 Database::Database(QObject *parent) : QObject(parent) {
@@ -56,32 +57,10 @@ bool Database::scopedTransaction(const std::function<bool(Database &)> &fn) {
 }
 
 bool Database::executeTrustedSqlFile(const QString &fileName) {
-    // Unfortunately SqliteConnWrapper doesn't support executing multiple SQL
-    // statements in one shot. Instead of listing each statement in a
-    // C++ array, we provide a dirty parser for embedded text files instead.
     QFile sqlFile(fileName);
     if(sqlFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        QString statements;
-        while(!sqlFile.atEnd()) {
-            QByteArray line = sqlFile.readLine();
-            qsizetype commentPos = line.indexOf("--");
-            if (commentPos >= 0) {
-                line.truncate(commentPos);
-            }
-            statements += QString::fromUtf8(line).trimmed() + "\n";
-        }
-        // Will fail to handle cases where the semicolon is used within a statement.
-        // If a semicolon is ever needed, the EOS character would need to be substituted.
-        for(const QString &rawStatement : statements.split(';')) {
-            QString statement = rawStatement.trimmed();
-            if(statement.isEmpty()) {
-                continue;
-            }
-            if(!this->dbConn.exec(statement.toStdString())) {
-                return false;
-            }
-        }
-        return true;
+        QByteArray queries = sqlFile.readAll();
+        return this->dbConn.exec_multiple(std::string_view(queries.data(), queries.size()));
     } else {
         return false;
     }

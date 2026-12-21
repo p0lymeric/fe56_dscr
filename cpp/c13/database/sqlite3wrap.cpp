@@ -82,7 +82,7 @@ PreparedSqliteStmt SqliteConnWrapper::prepare(std::string_view query) {
     }
 
     sqlite3_stmt *stmt = nullptr;
-    // pzTail can be used to execute multiple statements, currently unused
+    // pzTail can be used to execute multiple statements, not applicable to preparing single statements
     if(sqlite3_prepare_v2(this->conn, query.data(), static_cast<int>(query.size()), &stmt, nullptr) != SQLITE_OK) {
 #ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
         qFatal() << "A database error has occurred in a call to sqlite3_prepare_v2:" << sqlite3_errmsg(this->conn);
@@ -240,6 +240,47 @@ bool SqliteConnWrapper::exec(std::string_view query, const std::list<std::pair<s
 
     PreparedSqliteStmt stmt = this->prepare(query);
     return this->exec(stmt, bindings, row_callback);
+}
+
+bool SqliteConnWrapper::exec_multiple(std::string_view queries) {
+    if(this->conn == nullptr) {
+        return false;
+    }
+
+    const char *queries_end = queries.data() + queries.size();
+
+    const char *pzTail = queries.data();
+    int bytes_remaining = static_cast<int>(queries.size());
+    while(bytes_remaining > 0) {
+        sqlite3_stmt *stmt = nullptr;
+        if(sqlite3_prepare_v2(this->conn, pzTail, bytes_remaining, &stmt, &pzTail) != SQLITE_OK) {
+#ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
+            qFatal() << "A database error has occurred in a call to sqlite3_prepare_v2:" << sqlite3_errmsg(this->conn);
+            // QMessageBox::critical(nullptr, "C13", "A database error has occurred in a call to sqlite3_prepare_v2.");
+            // QCoreApplication::exit(1);
+#endif
+            sqlite3_finalize(stmt);
+            return false;
+        }
+        if(stmt == nullptr) {
+            break;
+        }
+        int result;
+        while((result = sqlite3_step(stmt)) == SQLITE_ROW);
+        if(result == SQLITE_DONE) {
+            sqlite3_finalize(stmt);
+        } else {
+#ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
+            qFatal() << "A database error has occurred in a call to sqlite3_step:" << sqlite3_errmsg(this->conn);
+            // QMessageBox::critical(nullptr, "C13", "A database error has occurred in a call to sqlite3_step.");
+            // QCoreApplication::exit(1);
+#endif
+            sqlite3_finalize(stmt);
+            return false;
+        }
+        bytes_remaining = static_cast<int>(queries_end - pzTail);
+    }
+    return true;
 }
 
 SqliteConnWrapper::SqliteReturnDT SqliteConnWrapper::column_any(sqlite3_stmt *stmt, int col) {

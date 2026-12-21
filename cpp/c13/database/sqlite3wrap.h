@@ -49,6 +49,8 @@ public:
     bool exec(PreparedSqliteStmt &stmt, const std::list<std::pair<std::string, SqliteBindingDT>> &bindings, std::function<bool(sqlite3_stmt *stmt)> row_callback = {});
     bool exec(std::string_view query, const std::list<std::pair<std::string, SqliteBindingDT>> &bindings, std::function<bool(sqlite3_stmt *stmt)> row_callback = {});
 
+    bool exec_multiple(std::string_view queries);
+
     static SqliteConnWrapper::SqliteReturnDT column_any(sqlite3_stmt *stmt, int col);
     static QString column_qstring(sqlite3_stmt *stmt, int col);
     static QByteArray column_qbytearray(sqlite3_stmt *stmt, int col);
