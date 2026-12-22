@@ -815,3 +815,14 @@ QVector<DscrSpecialSequence> DscrSpecialSequence::findAll(QSpan<const qint64> sy
 
     return specs;
 }
+
+bool EncKeySelect::isSingleEncKeyRoom() const {
+    return !this->showUnkeyed && !this->showAllKeyed && this->showKeyed;
+}
+
+bool EncKeySelect::operator==(const EncKeySelect &other) const {
+    return this->showUnkeyed == other.showUnkeyed &&
+        this->showAllKeyed == other.showAllKeyed &&
+        this->showKeyed == other.showKeyed &&
+        this->encKey == other.encKey;
+}

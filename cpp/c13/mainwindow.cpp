@@ -2,7 +2,6 @@
 #include "database/transmissionprocessor.h"
 #include "ui_mainwindow.h"
 #include "database/dictionary.h"
-#include "protocol/dscrtypes.h"
 #include "protocol/dscrgoodies.h"
 #include "widgets/chatroomtab.h"
 #include "widgets/usertextformatproperty.h"
@@ -18,6 +17,7 @@
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QScrollBar>
+#include <QTabWidget>
 #include <QTextBlock>
 
 bool MainWindow::selectDictionaryEntry(qint64 id) {
@@ -111,23 +111,22 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     });
 
     // ChatroomTab instance allocations will become owned by the tab widget
-    ChatroomTab *chatroomUnenc = new ChatroomTab;
-    chatroomUnenc->getChatBrowser()->viewport()->installEventFilter(this);
-    chatroomUnenc->init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, false, false, 0 });
-    this->ui->tabWidget->addTab(chatroomUnenc, chatroomUnenc->getTabNameQTabWidgetEscaped());
-
-    ChatroomTab *chatroomAll = new ChatroomTab;
-    chatroomAll->getChatBrowser()->viewport()->installEventFilter(this);
-    chatroomAll->init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { true, true, false, 0 });
-    this->ui->tabWidget->addTab(chatroomAll, chatroomAll->getTabNameQTabWidgetEscaped());
-
-    ChatroomTab *chatroom7070 = new ChatroomTab;
-    chatroom7070->getChatBrowser()->viewport()->installEventFilter(this);
-    chatroom7070->init(&this->core->transmissionProcessor, &this->core->dictionary, EncKeySelect { false, false, true, 7070 });
-    this->ui->tabWidget->addTab(chatroom7070, chatroom7070->getTabNameQTabWidgetEscaped());
+    // this->ui->tabWidget->setTabsClosable(true);
+    // QObject::connect(this->ui->tabWidget, &QTabWidget::tabCloseRequested, this, [this](int index) {
+    //     QWidget *chatroomTab = ui->tabWidget->widget(index);
+    //     this->ui->tabWidget->removeTab(index);
+    //     chatroomTab->deleteLater();
+    // });
+    // NONE /enc
+    this->createNewChatroomTab(EncKeySelect { true, false, false, 0 });
+    // /all
+    this->createNewChatroomTab(EncKeySelect { true, true, false, 0 });
+    // /enc 7070
+    // this->createNewChatroomTab(EncKeySelect { false, false, true, 7070 });
 
     this->core->dscrClient.register_(this->core->settings.getInt64("dscrClient.callsign", 01445), false);
     this->core->dscrClient.open(QUrl(this->core->settings.getQString("dscrClient.url", "wss://dscr-relay.dixonary.co.uk")), true);
+    // this->core->dscrClient.open(QUrl("ws://127.0.0.1:3101"), true);
 }
 
 MainWindow::~MainWindow() {
@@ -311,16 +310,63 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
             case QEvent::KeyPress: {
                 QKeyEvent *eventKey = static_cast<QKeyEvent *>(event);
                 if((eventKey->key() == Qt::Key_Enter || eventKey->key() == Qt::Key_Return) && (eventKey->modifiers() & Qt::ControlModifier)) {
-                    if(this->canSend) {
-                        qDebug() << "Send" << this->signalsToSend;
-                        if(this->core->dscrClient.sendDscrTransmission(this->signalsToSend)) {
-                            this->ui->messageEditor->clear();
-                            this->ui->signalViz->clear();
-                        } else {
-                            qDebug() << "Send failed";
+                    if(this->signalsToSendValid) {
+                        if(this->signalsToSend.size() > 0) {
+                            bool transmitBeforeClear = false;
+                            bool clear = false;
+                            bool alreadyEncrypted = false;
+                            switch(this->signalsToSend[0]) {
+                                case DscrSpecialEncrypted::Symbol::AddKey: {
+                                    if(this->signalsToSend.size() == 2) {
+                                        int index = this->findOrCreateChatroomTab(EncKeySelect { false, false, true, this->signalsToSend[1] });
+                                        this->ui->tabWidget->setCurrentIndex(index);
+                                        clear = true;
+                                    }
+                                    break;
+                                }
+                                case DscrSpecialEncrypted::Symbol::RemoveKey: {
+                                    if(this->signalsToSend.size() == 2) {
+                                        this->deleteChatroomTab(EncKeySelect { false, false, true, this->signalsToSend[1] });
+                                        // this->ui->tabWidget->setCurrentIndex(noneEncIndex);
+                                        clear = true;
+                                    }
+                                    break;
+                                }
+                                case DscrSpecialEncrypted::Symbol::EncryptedMessage: {
+                                    if(this->signalsToSend.size() >= 3) {
+                                        int index = this->findOrCreateChatroomTab(EncKeySelect { false, false, true, this->signalsToSend[1] });
+                                        this->ui->tabWidget->setCurrentIndex(index);
+                                        transmitBeforeClear = true;
+                                        alreadyEncrypted = true;
+                                    }
+                                    break;
+                                }
+                                default: {
+                                    transmitBeforeClear = true;
+                                    break;
+                                }
+                            }
+                            if(transmitBeforeClear) {
+                                QVector<qint64> modifiedSignalsToSend = this->signalsToSend;
+                                ChatroomTab *room = qobject_cast<ChatroomTab *>(this->ui->tabWidget->currentWidget());
+                                if(!alreadyEncrypted && room != nullptr && room->getEncKeySelect().isSingleEncKeyRoom()) {
+                                    modifiedSignalsToSend.prepend(room->getEncKeySelect().encKey);
+                                    modifiedSignalsToSend.prepend(DscrSpecialEncrypted::Symbol::EncryptedMessage);
+                                }
+                                qDebug() << "Send" << modifiedSignalsToSend;
+                                if(this->core->dscrClient.sendDscrTransmission(modifiedSignalsToSend)) {
+                                    this->ui->messageEditor->clear();
+                                    this->ui->signalViz->clear();
+                                } else {
+                                    qDebug() << "Send failed";
+                                }
+                            } else if(clear) {
+                                this->ui->messageEditor->clear();
+                                this->ui->signalViz->clear();
+                            }
                         }
                     } else {
-                        qDebug() << "canSend is false";
+                        qDebug() << "signalsToSendValid is false";
                     }
                     // prevent Ctrl+Enter from generating a newline
                     return true;
@@ -374,14 +420,14 @@ void MainWindow::onMessageEditorTextChanged() {
     // qDebug() << "translate time" << stopwatch.durationElapsed();
     // stopwatch.start();
 
-    this->canSend = symbolized.tokens.size > 0 && !symbolized.has_error;
+    this->signalsToSendValid = !symbolized.has_error;
     this->signalsToSend.clear();
     for(uintptr_t i = 0; i < tokens.size; i++) {
         auto token = tokens.ptr[i];
         signalsToSend.append(token.id);
     }
 
-    if(this->canSend) {
+    if(this->signalsToSendValid) {
         this->messageEditorAttachments = DscrSpecialSequence::findAll(signalsToSend);
     } else {
         this->messageEditorAttachments.clear();
@@ -478,4 +524,34 @@ void MainWindow::onDscrClientCallSignsChanged(const QDateTime &time, const QVect
     }
     users.sort();
     this->usersModel.setStringList(users);
+}
+
+int MainWindow::findOrCreateChatroomTab(EncKeySelect const &encKeySelect) {
+    for(int i = 0; i < this->ui->tabWidget->count(); i++) {
+        if(auto *room = qobject_cast<ChatroomTab *>(this->ui->tabWidget->widget(i))) {
+            if(room->getEncKeySelect() == encKeySelect) {
+                return i;
+            }
+        }
+    }
+    return this->createNewChatroomTab(encKeySelect);
+}
+
+int MainWindow::createNewChatroomTab(EncKeySelect const &encKeySelect) {
+    ChatroomTab *chatroom = new ChatroomTab;
+    chatroom->getChatBrowser()->viewport()->installEventFilter(this);
+    chatroom->init(&this->core->transmissionProcessor, &this->core->dictionary, encKeySelect);
+    return this->ui->tabWidget->addTab(chatroom, chatroom->getTabNameQTabWidgetEscaped());
+}
+
+void MainWindow::deleteChatroomTab(EncKeySelect const &encKeySelect) {
+    for(int i = 0; i < this->ui->tabWidget->count(); i++) {
+        if(auto *room = qobject_cast<ChatroomTab *>(this->ui->tabWidget->widget(i))) {
+            if(room->getEncKeySelect() == encKeySelect) {
+                this->ui->tabWidget->removeTab(i);
+                room->deleteLater();
+                break;
+            }
+        }
+    }
 }

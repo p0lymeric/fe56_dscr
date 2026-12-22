@@ -66,20 +66,24 @@ QTextBrowser *ChatroomTab::getChatBrowser() {
     return &this->chatBrowser;
 }
 
+EncKeySelect const &ChatroomTab::getEncKeySelect() const {
+    return this->encKeySelect;
+}
+
 QString ChatroomTab::getTabName() {
     // showUnkeyed showAllKeyed showKeyed
     //           0            0         0 (blank string, pathological)
     //           1            0         0 NONE /enc
     //           0            1         0 ALL /enc
-    //           1            1         0 /all
+    //           1            1         0 /all /enc
     //           0            0         1 word0
     //           1            0         1 NONE /enc , word0
     //           0            1         1 ALL /enc (redundant)
-    //           1            1         1 /all (redundant)
+    //           1            1         1 /all /enc (redundant)
     if(this->encKeySelect.showAllKeyed) {
         if(this->encKeySelect.showUnkeyed) {
-            // /all
-            return this->dictionary->translateSimple(DscrSpecialEncrypted::Symbol::SkeletonKey);
+            // /all /enc
+            return this->dictionary->translateSimple({ DscrSpecialEncrypted::Symbol::SkeletonKey, DscrSpecialEncrypted::Symbol::EncryptedMessage });
         } else {
             // ALL /enc
             return this->dictionary->translateSimple({ -110, DscrSpecialEncrypted::Symbol::EncryptedMessage });

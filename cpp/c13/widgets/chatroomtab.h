@@ -18,6 +18,7 @@ public:
 
     void init(TransmissionProcessor *pTp, Dictionary *pDictionary, const EncKeySelect &rEncKeySelect);
     QTextBrowser *getChatBrowser();
+    EncKeySelect const &getEncKeySelect() const;
 
     QString getTabName();
     QString getTabNameQTabWidgetEscaped();

@@ -162,4 +162,7 @@ struct EncKeySelect {
     bool showAllKeyed;
     bool showKeyed;
     qint64 encKey;
+
+    bool isSingleEncKeyRoom() const;
+    bool operator==(const EncKeySelect &other) const;
 };

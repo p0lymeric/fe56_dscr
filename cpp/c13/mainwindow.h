@@ -3,6 +3,7 @@
 #include "maincore.h"
 #include "models/dictionarytablemodel.h"
 #include "models/dictionarytablefilterproxymodel.h"
+#include "protocol/dscrtypes.h"
 #include "widgets/glorpviewer.h"
 #include "widgets/mamusicplayer.h"
 
@@ -33,6 +34,10 @@ private:
     bool eventFilterChatBrowser(QTextBrowser *browser, QEvent *event);
     bool selectDictionaryEntry(qint64 id);
 
+    int findOrCreateChatroomTab(EncKeySelect const &encKeySelect);
+    int createNewChatroomTab(EncKeySelect const &encKeySelect);
+    void deleteChatroomTab(EncKeySelect const &encKeySelect);
+
     Ui::MainWindow *ui;
     MainCore *core;
     QStringListModel usersModel;
@@ -44,6 +49,6 @@ private:
     MaMusicPlayer leitmotifPlayer{32};
     // TODO loose message editor state
     QVector<qint64> signalsToSend;
-    bool canSend;
+    bool signalsToSendValid = false;
     QVector<DscrSpecialSequence> messageEditorAttachments;
 };
