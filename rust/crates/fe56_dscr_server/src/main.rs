@@ -55,8 +55,10 @@ struct GlobalConfig {
     pub archive_path: Option<PathBuf>,
     // Allow S,callsign,0 reconnect requests to be processed
     pub support_s_reconnect: bool,
-    // Allow negative callsigns to be used by clients
-    pub support_negative_call_signs: bool,
+    // The lowest callsign value accepted in a C message from a client, inclusive
+    pub bot_allowed_callsign: i64,
+    // The highest callsign value accepted in a C message from a client, inclusive
+    pub top_allowed_callsign: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -374,7 +376,7 @@ async fn handle_connection(config: &GlobalConfig, coordinator_tobox: mpsc::Unbou
                                     match dscr_message {
                                         message::Message::SetCallSign { call_sign, reconnect } => {
                                             let reconnect_bool = reconnect.is_some_and(|x| x == 0);
-                                            let denied = (!config.support_negative_call_signs && call_sign < 0) ||
+                                            let denied = (call_sign < config.bot_allowed_callsign || call_sign > config.top_allowed_callsign) ||
                                                 (!config.support_s_reconnect && reconnect.is_some()) ||
                                                 (config.support_s_reconnect && reconnect.is_some() && !reconnect_bool);
                                             if !denied {
@@ -483,7 +485,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         max_shutdown_timeout_sec: 10,
         archive_path: args.archive_path,
         support_s_reconnect: true,
-        support_negative_call_signs: false,
+        bot_allowed_callsign: 0o0000,
+        top_allowed_callsign: 0o7777,
     });
 
     // Leak and downgrade the Box into a static immutable reference so it can be shared
