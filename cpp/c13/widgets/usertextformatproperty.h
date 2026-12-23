@@ -3,7 +3,6 @@
 #include "protocol/dscrtypes.h"
 
 #include <memory>
-#include <optional>
 #include <QDateTime>
 #include <QTextFormat>
 #include <QTextBlockUserData>
@@ -20,11 +19,7 @@ enum UserTextFormatProperty {
 class ChatMessageUserData : public QTextBlockUserData {
 public:
     struct SharedData {
-        QDateTime time;
-        qint64 msgId;
-        std::optional<qint64> encKey;
-        qint64 from;
-        QVector<DscrSpecialSequence> specSequences;
+        DscrTransmissionDbLinked trns;
     };
 
     enum class BlockKind {

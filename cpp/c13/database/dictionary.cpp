@@ -438,12 +438,25 @@ bool Dictionary::reannotate(qint64 signal, const QString &descr, int fmtBefore, 
     return true;
 }
 
+QString Dictionary::translateReformatter(qint64 signal) {
+    return this->translateReformatter(QSpan<const qint64>(&signal, 1));
+}
+
+QString Dictionary::translateReformatter(QSpan<const qint64> signalz) {
+    // TODO make configurable
+    Fe56DesymbolizerConfig config = { true };
+    Fe56RDesymbolized desym = fe56_reformatter_desymbolize(&config, this->fe56Dictionary, signalz.data(), signalz.size());
+    QByteArrayView desymUtf8(desym.text.ptr, desym.text.size);
+    QString string = QString::fromUtf8(desymUtf8);
+    fe56_rdesymbolized_free(desym);
+    return string;
+}
+
 QString Dictionary::translateSimple(qint64 signal) {
     return this->translateSimple(QSpan<const qint64>(&signal, 1));
 }
 
 QString Dictionary::translateSimple(QSpan<const qint64> signalz) {
-    // TODO native implementation
     // TODO make configurable
     Fe56DesymbolizerConfig config = { true };
     Fe56RDesymbolized desym = fe56_simple_desymbolize(&config, this->fe56Dictionary, signalz.data(), signalz.size());

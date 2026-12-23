@@ -151,21 +151,21 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                 }
                 ChatMessageUserData *cmuData = static_cast<ChatMessageUserData *>(cur.block().userData());
                 if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->localData.header.seq.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.seq.end) {
-                    QString toolTip = cmuData->sharedData->time.toString("yyyy-MM-dd HH:mm:ss t");
+                    QString toolTip = cmuData->sharedData->trns.time.toString("yyyy-MM-dd HH:mm:ss t");
                     toolTip.append("\n#");
-                    toolTip.append(QString::number(cmuData->sharedData->msgId));
+                    toolTip.append(QString::number(cmuData->sharedData->trns.msgId));
                     this->instantMouseoverToolTip.setText(toolTip);
                     this->instantMouseoverToolTip.adjustSize();
                     this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
                     this->instantMouseoverToolTip.show();
                 } else if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->localData.header.callsign.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.callsign.end) {
-                    QColor colour = DscrCallsign::calcCanonicalColour(cmuData->sharedData->from);
-                    this->instantMouseoverToolTip.setText(QString("<span style='color: %1;'>%2</span>").arg(colour.name()).arg(QString::number(cmuData->sharedData->from, 8).rightJustified(4, '0')));
+                    QColor colour = DscrCallsign::calcCanonicalColour(cmuData->sharedData->trns.msg.from);
+                    this->instantMouseoverToolTip.setText(QString("<span style='color: %1;'>%2</span>").arg(colour.name()).arg(QString::number(cmuData->sharedData->trns.msg.from, 8).rightJustified(4, '0')));
                     this->instantMouseoverToolTip.adjustSize();
                     this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
                     this->instantMouseoverToolTip.show();
-                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
-                    this->instantMouseoverToolTip.setText(QString::number(*cmuData->sharedData->encKey));
+                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->trns.encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
+                    this->instantMouseoverToolTip.setText(QString::number(*cmuData->sharedData->trns.encKey));
                     this->instantMouseoverToolTip.adjustSize();
                     this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
                     this->instantMouseoverToolTip.show();
@@ -192,7 +192,7 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                     }
                 } else if(cmuData->kind == ChatMessageUserData::BlockKind::Attachment && cmuData->localData.attachment.kind == ChatMessageUserData::AttachmentKind::OrbPlot) {
                     browser->viewport()->setCursor(Qt::PointingHandCursor);
-                    this->instantGlorp.load53(std::get<DscrSpecialPlot>(cmuData->sharedData->specSequences[cmuData->localData.attachment.idx].attachment));
+                    this->instantGlorp.load53(std::get<DscrSpecialPlot>(cmuData->sharedData->trns.specSequences[cmuData->localData.attachment.idx].attachment));
                     // FIXME forces a redraw every mouseover, should probably perform a value-based dirty check in load53 and define updateIfDirty
                     this->instantGlorp.update();
                     this->instantGlorp.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
@@ -230,11 +230,11 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                 }
                 ChatMessageUserData *cmuData = static_cast<ChatMessageUserData *>(cur.block().userData());
                 if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->localData.header.callsign.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.callsign.end) {
-                    this->myMusicPlayer.load(DscrCallsign::calcCanonicalLeitmotif(cmuData->sharedData->from));
+                    this->myMusicPlayer.load(DscrCallsign::calcCanonicalLeitmotif(cmuData->sharedData->trns.msg.from));
                     this->myMusicPlayer.play();
-                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
-                    if(!this->selectDictionaryEntry(*cmuData->sharedData->encKey)) {
-                        this->ui->addDictionaryId->setText(QString::number(*cmuData->sharedData->encKey));
+                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->trns.encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
+                    if(!this->selectDictionaryEntry(*cmuData->sharedData->trns.encKey)) {
+                        this->ui->addDictionaryId->setText(QString::number(*cmuData->sharedData->trns.encKey));
                     }
                 } else if(cmuData->kind == ChatMessageUserData::BlockKind::Message) {
                     auto bisectCandidate = std::lower_bound(
@@ -251,10 +251,10 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                         }
                     }
                 } else if(cmuData->kind == ChatMessageUserData::BlockKind::Attachment && cmuData->localData.attachment.kind == ChatMessageUserData::AttachmentKind::OrbPlot) {
-                    this->ui->glOrPViewer->load53(std::get<DscrSpecialPlot>(cmuData->sharedData->specSequences[cmuData->localData.attachment.idx].attachment));
+                    this->ui->glOrPViewer->load53(std::get<DscrSpecialPlot>(cmuData->sharedData->trns.specSequences[cmuData->localData.attachment.idx].attachment));
                     this->ui->glOrPViewer->update();
                 } else if(cmuData->kind == ChatMessageUserData::BlockKind::Attachment && cmuData->localData.attachment.kind == ChatMessageUserData::AttachmentKind::Music) {
-                    this->myMusicPlayer.load(std::get<DscrSpecialMusic>(cmuData->sharedData->specSequences[cmuData->localData.attachment.idx].attachment));
+                    this->myMusicPlayer.load(std::get<DscrSpecialMusic>(cmuData->sharedData->trns.specSequences[cmuData->localData.attachment.idx].attachment));
                     this->myMusicPlayer.play();
                 }
             }

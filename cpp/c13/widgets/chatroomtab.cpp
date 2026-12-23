@@ -3,10 +3,15 @@
 
 #include <memory>
 #include <QAbstractTextDocumentLayout>
+#include <QClipboard>
+#include <QCursor>
+#include <QKeySequence>
+#include <QMenu>
 #include <QScrollBar>
 #include <QString>
 #include <QStringList>
 #include <QTextBlock>
+#include <QTextDocumentFragment>
 #include <QTextFormat>
 #include <QVariant>
 
@@ -57,6 +62,127 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
         } else {
             vBar->setValue(vBarOldPosition);
         }
+    });
+
+    this->chatBrowser.setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(&this->chatBrowser, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QMenu *menu = new QMenu(&this->chatBrowser);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+
+        // If there is a selection, retrieve the ChatMessageUserData instances under that selection
+        // Otherwise, retrieve the ChatMessageUserData instance under the mouse cursor
+        QVector<std::shared_ptr<ChatMessageUserData::SharedData>> cmuSharedDatas;
+        if(QTextCursor browserCur = this->chatBrowser.textCursor(); browserCur.hasSelection()) {
+            for(QTextBlock block = this->chatBrowser.document()->findBlock(browserCur.selectionStart()); block.isValid() && block.position() < browserCur.selectionEnd(); block = block.next()) {
+                if(block.userData() != nullptr) {
+                    ChatMessageUserData *cmuData = static_cast<ChatMessageUserData *>(block.userData());
+                    if(cmuSharedDatas.isEmpty() || cmuSharedDatas.back() != cmuData->sharedData) {
+                        cmuSharedDatas.push_back(cmuData->sharedData);
+                    }
+                }
+            }
+        } else {
+            QPointF documentPosition = pos + QPointF(this->chatBrowser.horizontalScrollBar()->value(), this->chatBrowser.verticalScrollBar()->value());
+            int mousedOverIdx = this->chatBrowser.document()->documentLayout()->hitTest(documentPosition, Qt::HitTestAccuracy::FuzzyHit);
+            if(mousedOverIdx >= 0) {
+                QTextCursor cur(this->chatBrowser.document());
+                cur.setPosition(mousedOverIdx);
+                if(cur.block().userData() != nullptr) {
+                    ChatMessageUserData *cmuData = static_cast<ChatMessageUserData *>(cur.block().userData());
+                    cmuSharedDatas.push_back(cmuData->sharedData);
+                }
+            }
+        }
+
+        // NB data passed to the following lambdas should be by value, by smart pointer,
+        // or otherwise guaranteed to outlive the lambda as browser text can change while the menu is open
+
+        // Copy, Copy Signals, Copy Message, Copy Message Signals, Select All
+#if QT_CONFIG(clipboard)
+        QString selectedText = this->chatBrowser.textCursor().selection().toPlainText();
+        QAction *copy = menu->addAction("Copy", &this->chatBrowser, [selectedText]() {
+            QGuiApplication::clipboard()->setText(selectedText);
+        });
+        copy->setShortcut(QKeySequence::Copy);
+        copy->setEnabled(this->chatBrowser.textCursor().hasSelection());
+
+        // QAction *copySignals = menu->addAction("Copy Signals", &this->chatBrowser, [cmuSharedDatas]() {
+        //     // FIXME UNIMPLEMENTED need to retrieve the left and right symbol indices and then emit the string
+        //     QString builder;
+        //     bool firstString = true;
+        //     for(auto &data : cmuSharedDatas) {
+        //         if(!firstString) {
+        //             builder.append("\n\n");
+        //         }
+        //         bool firstSymbol = true;
+        //         for(auto symbol : data->trns.msg.symbols) {
+        //             if(!firstSymbol) {
+        //                 builder.append(" ");
+        //             }
+        //             builder.append(QString("|%1").arg(symbol));
+        //             firstSymbol = false;
+        //         }
+        //         firstString = false;
+        //     }
+        //     QGuiApplication::clipboard()->setText(builder);
+        // });
+        // copySignals->setShortcut(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_C));
+        // copySignals->setEnabled(!cmuSharedDatas.empty() && this->chatBrowser.textCursor().hasSelection());
+
+        menu->addSeparator();
+
+        QAction *copyMessage = menu->addAction("Copy Message", &this->chatBrowser, [cmuSharedDatas, this]() {
+            QStringList messages;
+            for(auto &data : cmuSharedDatas) {
+                messages.push_back(this->dictionary->translateReformatter(data->trns.msg.symbols));
+            }
+            QGuiApplication::clipboard()->setText(messages.join("\n\n"));
+        });
+        copyMessage->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::Key_C));
+        copyMessage->setEnabled(!cmuSharedDatas.empty());
+
+        QAction *copyMessageSignals = menu->addAction("Copy Message Signals", &this->chatBrowser, [cmuSharedDatas]() {
+            QString builder;
+            bool firstString = true;
+            for(auto &data : cmuSharedDatas) {
+                if(!firstString) {
+                    builder.append("\n\n");
+                }
+                bool firstSymbol = true;
+                for(auto symbol : data->trns.msg.symbols) {
+                    if(!firstSymbol) {
+                        builder.append(" ");
+                    }
+                    builder.append(QString("|%1").arg(symbol));
+                    firstSymbol = false;
+                }
+                firstString = false;
+            }
+            QGuiApplication::clipboard()->setText(builder);
+        });
+        copyMessageSignals->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::Key_C));
+        copyMessageSignals->setEnabled(!cmuSharedDatas.empty());
+#endif
+
+        // menu->addSeparator();
+
+        // QAction *selectAll = menu->addAction("Select All", &this->chatBrowser, &QTextEdit::selectAll);
+        // selectAll->setShortcut(QKeySequence::SelectAll);
+
+#if QT_CONFIG(clipboard)
+        menu->addSeparator();
+
+        QAction *copyMessageID = menu->addAction("Copy Message ID", &this->chatBrowser, [cmuSharedDatas]() {
+            QStringList ids;
+            for(auto &data : cmuSharedDatas) {
+                ids.push_back(QString::number(data->trns.msgId));
+            }
+            QGuiApplication::clipboard()->setText(ids.join(", "));
+        });
+        copyMessageID->setEnabled(!cmuSharedDatas.empty());
+#endif
+
+        menu->popup(this->chatBrowser.viewport()->mapToGlobal(pos));
     });
 
     this->chatModel.init(pTp, pDictionary, rEncKeySelect, 512);
@@ -167,11 +293,7 @@ void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {
     cur.movePosition(QTextCursor::End);
 
     auto metadata = std::make_shared<ChatMessageUserData::SharedData>(ChatMessageUserData::SharedData {
-        trns.time,
-        trns.msgId,
-        trns.encKey,
-        trns.msg.from,
-        trns.specSequences,
+        trns,
     });
 
     cur.insertBlock(headerBlockFormat);
@@ -278,7 +400,7 @@ void ChatroomTab::deleteFromChatBrowser(qint64 msgId, bool scanForwardHint) {
         for(auto block = this->chatBrowser.document()->firstBlock(); block.isValid(); block = block.next()) {
             if(block.userData() != nullptr) {
                 ChatMessageUserData *cmuData = static_cast<ChatMessageUserData *>(block.userData());
-                qint64 blockMsgId = cmuData->sharedData->msgId;
+                qint64 blockMsgId = cmuData->sharedData->trns.msgId;
                 if(!foundMsgId && blockMsgId == msgId) {
                     foundMsgId = true;
                     startPos = block.position() - 1;
@@ -299,7 +421,7 @@ void ChatroomTab::deleteFromChatBrowser(qint64 msgId, bool scanForwardHint) {
         for(auto block = this->chatBrowser.document()->lastBlock(); block.isValid(); block = block.previous()) {
             if(block.userData() != nullptr) {
                 ChatMessageUserData *cmuData = static_cast<ChatMessageUserData *>(block.userData());
-                qint64 blockMsgId = cmuData->sharedData->msgId;
+                qint64 blockMsgId = cmuData->sharedData->trns.msgId;
                 if(!foundMsgId && blockMsgId == msgId) {
                     foundMsgId = true;
                     startPos = block.position() - 1;

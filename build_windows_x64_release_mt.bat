@@ -5,11 +5,13 @@ rem This produces a single executable that only links to OS dlls, at the expense
 
 rem A custom Qt build is required, configured with these flags:
 rem     configure.bat -static -static-runtime -release -submodules qtbase,qtwebsockets
+rem     (or, for debuggability)
+rem     configure.bat -static -static-runtime -debug-and-release -force-debug-info -submodules qtbase,qtwebsockets
 
 call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
 
 rem Used by cmake to locate Qt6
-set "Qt6_ROOT=C:\Qt-custom\6.12.0\msvc2026_64_static_MT"
+set "Qt6_ROOT=C:\Qt-custom\6.12.0\msvc2026_64"
 set "RUST_TARGET_PATH=%CD%\target\Windows-MSVC-x64-Release-MT\target\release"
 
 mkdir target

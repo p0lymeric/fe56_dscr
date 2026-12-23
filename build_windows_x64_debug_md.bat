@@ -1,4 +1,4 @@
-@echo on
+@echo off
 
 rem This file builds a debug distribution of C13, that dynamically links Qt and the VC runtime.
 rem This distibution includes debug assertions and links with dlls provided by MSVC and the Qt Community Edition installer.

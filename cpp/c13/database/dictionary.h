@@ -46,6 +46,9 @@ public:
     bool add(qint64 signal);
     bool reannotate(qint64 signal, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble);
 
+    QString translateReformatter(qint64 signal);
+    QString translateReformatter(QSpan<const qint64> signalz);
+
     QString translateSimple(qint64 signal);
     QString translateSimple(QSpan<const qint64> signalz);
 
