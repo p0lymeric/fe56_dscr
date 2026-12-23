@@ -10,11 +10,13 @@
 #include <variant>
 #include <QAbstractTextDocumentLayout>
 #include <QCoreApplication>
+#include <QClipboard>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QHash>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QScrollBar>
@@ -124,6 +126,52 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     this->createNewChatroomTab(EncKeySelect { true, true, false, 0 });
     // /enc 7070
     // this->createNewChatroomTab(EncKeySelect { false, false, true, 7070 });
+
+    this->ui->messageEditor->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(this->ui->messageEditor, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QMenu *menu = this->ui->messageEditor->createStandardContextMenu();
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+
+        // Copy Signals, Copy Message Formatted, Copy Message Signals
+#if QT_CONFIG(clipboard)
+
+        // menu->addSeparator();
+
+        // QAction *copySignals = menu->addAction("Copy Signals", &this->chatBrowser, [cmuSharedDatas]() {
+        //     // TODO UNIMPLEMENTED need to retrieve the left and right symbol indices and then emit the string
+        // });
+        // copySignals->setShortcut(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_C));
+        // copySignals->setEnabled(!cmuSharedDatas.empty() && this->chatBrowser.textCursor().hasSelection());
+
+        menu->addSeparator();
+
+        // NOTE we don't insert implicit encryption keys here
+
+        QAction *copyMessage = menu->addAction("Copy Message Formatted", this->ui->messageEditor, [this]() {
+            // TODO should uninterpreted message fragments be space delimited and included?
+            QGuiApplication::clipboard()->setText(this->core->dictionary.translateReformatter(this->signalsToSend));
+        });
+        // copyMessage->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::Key_C));
+        copyMessage->setEnabled(this->signalsToSendValid && !this->signalsToSend.empty());
+
+        QAction *copyMessageSignals = menu->addAction("Copy Message Signals", this->ui->messageEditor, [this]() {
+            QString builder;
+            bool firstSymbol = true;
+            for(auto symbol : this->signalsToSend) {
+                if(!firstSymbol) {
+                    builder.append(" ");
+                }
+                builder.append(QString("|%1").arg(symbol));
+                firstSymbol = false;
+            }
+            QGuiApplication::clipboard()->setText(builder);
+        });
+        // copyMessageSignals->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::Key_C));
+        copyMessageSignals->setEnabled(this->signalsToSendValid && !this->signalsToSend.empty());
+#endif
+
+        menu->popup(this->ui->messageEditor->mapToGlobal(pos));
+    });
 
     this->core->dscrClient.register_(this->core->settings.getInt64("dscrClient.callsign", 01445), false);
     this->core->dscrClient.open(QUrl(this->core->settings.getQString("dscrClient.url", "wss://dscr-relay.dixonary.co.uk")), true);
