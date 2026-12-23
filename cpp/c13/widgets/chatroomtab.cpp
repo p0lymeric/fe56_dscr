@@ -1,5 +1,5 @@
 #include "widgets/chatroomtab.h"
-#include "widgets/usertextformatproperty.h"
+#include "widgets/chatmessageuserdata.h"
 
 #include <memory>
 #include <QAbstractTextDocumentLayout>
@@ -107,24 +107,7 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
         copy->setEnabled(this->chatBrowser.textCursor().hasSelection());
 
         // QAction *copySignals = menu->addAction("Copy Signals", &this->chatBrowser, [cmuSharedDatas]() {
-        //     // FIXME UNIMPLEMENTED need to retrieve the left and right symbol indices and then emit the string
-        //     QString builder;
-        //     bool firstString = true;
-        //     for(auto &data : cmuSharedDatas) {
-        //         if(!firstString) {
-        //             builder.append("\n\n");
-        //         }
-        //         bool firstSymbol = true;
-        //         for(auto symbol : data->trns.msg.symbols) {
-        //             if(!firstSymbol) {
-        //                 builder.append(" ");
-        //             }
-        //             builder.append(QString("|%1").arg(symbol));
-        //             firstSymbol = false;
-        //         }
-        //         firstString = false;
-        //     }
-        //     QGuiApplication::clipboard()->setText(builder);
+        //     // TODO UNIMPLEMENTED need to retrieve the left and right symbol indices and then emit the string
         // });
         // copySignals->setShortcut(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_C));
         // copySignals->setEnabled(!cmuSharedDatas.empty() && this->chatBrowser.textCursor().hasSelection());
@@ -134,11 +117,21 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
         QAction *copyMessage = menu->addAction("Copy Message", &this->chatBrowser, [cmuSharedDatas, this]() {
             QStringList messages;
             for(auto &data : cmuSharedDatas) {
-                messages.push_back(this->dictionary->translateReformatter(data->trns.msg.symbols));
+                QString builder;
+                builder.append(data->trns.msg.sequenceNum.has_value() ? QString::number(*data->trns.msg.sequenceNum) : "???");
+                builder.append("  ");
+                builder.append(QString::number(data->trns.msg.from, 8));
+                if(data->trns.encKey.has_value()) {
+                    builder.append(" ");
+                    builder.append(this->dictionary->translateSimple(*data->trns.encKey));
+                }
+                builder.append("\n");
+                builder += this->dictionary->translateReformatter(data->trns.msg.symbols);
+                messages.push_back(builder);
             }
             QGuiApplication::clipboard()->setText(messages.join("\n\n"));
         });
-        copyMessage->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::Key_C));
+        // copyMessage->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::Key_C));
         copyMessage->setEnabled(!cmuSharedDatas.empty());
 
         QAction *copyMessageSignals = menu->addAction("Copy Message Signals", &this->chatBrowser, [cmuSharedDatas]() {
@@ -148,6 +141,14 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
                 if(!firstString) {
                     builder.append("\n\n");
                 }
+                if(data->trns.msg.sequenceNum.has_value()) {
+                    builder.append(QString("|%1 |-2 ").arg(*data->trns.msg.sequenceNum));
+                }
+                builder.append(QString("|%1 |-2 ").arg(QString::number(data->trns.msg.from, 8)));
+                if(data->trns.encKey.has_value()) {
+                    builder.append(QString("|%1 |-2 ").arg(*data->trns.encKey));
+                }
+                builder.append("|-2\n");
                 bool firstSymbol = true;
                 for(auto symbol : data->trns.msg.symbols) {
                     if(!firstSymbol) {
@@ -160,7 +161,7 @@ void ChatroomTab::init(TransmissionProcessor *pTp, Dictionary *pDictionary, cons
             }
             QGuiApplication::clipboard()->setText(builder);
         });
-        copyMessageSignals->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::Key_C));
+        // copyMessageSignals->setShortcut(QKeySequence(Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::Key_C));
         copyMessageSignals->setEnabled(!cmuSharedDatas.empty());
 #endif
 

@@ -3,8 +3,8 @@
 #include "ui_mainwindow.h"
 #include "database/dictionary.h"
 #include "protocol/dscrgoodies.h"
+#include "widgets/chatmessageuserdata.h"
 #include "widgets/chatroomtab.h"
-#include "widgets/usertextformatproperty.h"
 
 #include <algorithm>
 #include <variant>
@@ -433,8 +433,6 @@ void MainWindow::onMessageEditorTextChanged() {
     // QElapsedTimer stopwatch;
     // stopwatch.start();
 
-    // FIXME use user data similar to ChatroomTab to avoid blind caching of an unbounded number of user property values
-
     const QString text = ui->messageEditor->toPlainText();
     const QByteArray textUtf8 = text.toUtf8();
     QVector<qsizetype> utf8ToUtf16Map = makeUtf8ToUtf16Map(text);
@@ -461,28 +459,43 @@ void MainWindow::onMessageEditorTextChanged() {
     } else {
         this->messageEditorAttachments.clear();
     }
+
     this->ui->inspector->clear();
     QTextCursor cur(ui->inspector->document());
+
+    QTextCharFormat linkFormat;
+    linkFormat.setForeground(QColor(247, 2, 167));
+    linkFormat.setFontUnderline(true);
+
+    auto metadata = std::make_shared<ChatMessageUserData::SharedData>(ChatMessageUserData::SharedData {
+        DscrTransmissionDbLinked {
+            QDateTime(),
+            0,
+            std::nullopt,
+            DscrTransmission {
+                0,
+                std::nullopt,
+                {},
+            },
+            this->messageEditorAttachments
+        }
+    });
     QTextBlockFormat messageBlockFormat;
     for(qsizetype i = 0; i < this->messageEditorAttachments.size(); i++) {
         if(std::holds_alternative<DscrSpecialPlot>(this->messageEditorAttachments[i].attachment)) {
-            QTextCharFormat linkFormat;
-            linkFormat.setProperty(UserTextFormatProperty::OrbPlot, QVariant::fromValue(std::get<DscrSpecialPlot>(this->messageEditorAttachments[i].attachment)));
-
-            linkFormat.setForeground(QColor(247, 2, 167));
-            linkFormat.setFontUnderline(true);
-
             cur.insertBlock(messageBlockFormat);
-            cur.insertText(this->core->dictionary.translateSimple({-53, -163}), linkFormat); // PLOT SEE
+            ChatMessageUserData *attachmentCmuData = new ChatMessageUserData(metadata, ChatMessageUserData::BlockKind::Attachment);
+            cur.block().setUserData(attachmentCmuData);
+            attachmentCmuData->localData.attachment.kind = ChatMessageUserData::AttachmentKind::OrbPlot;
+            attachmentCmuData->localData.attachment.idx = i;
+            cur.insertText(this->core->dictionary.translateSimple({DscrSpecialPlot::Symbol::Plot, -163}).replace('\n', QChar::LineSeparator), linkFormat); // PLOT SEE
         } else if(std::holds_alternative<DscrSpecialMusic>(this->messageEditorAttachments[i].attachment)) {
-            QTextCharFormat linkFormat;
-            linkFormat.setProperty(UserTextFormatProperty::Music, QVariant::fromValue(std::get<DscrSpecialMusic>(this->messageEditorAttachments[i].attachment)));
-
-            linkFormat.setForeground(QColor(247, 2, 167));
-            linkFormat.setFontUnderline(true);
-
             cur.insertBlock(messageBlockFormat);
-            cur.insertText(this->core->dictionary.translateSimple({-577, -332}), linkFormat); // music hear
+            ChatMessageUserData *attachmentCmuData = new ChatMessageUserData(metadata, ChatMessageUserData::BlockKind::Attachment);
+            cur.block().setUserData(attachmentCmuData);
+            attachmentCmuData->localData.attachment.kind = ChatMessageUserData::AttachmentKind::Music;
+            attachmentCmuData->localData.attachment.idx = i;
+            cur.insertText(this->core->dictionary.translateSimple({DscrSpecialMusic::Symbol::Music, -332}).replace('\n', QChar::LineSeparator), linkFormat); // music hear
         }
     }
 

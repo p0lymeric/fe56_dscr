@@ -8,12 +8,7 @@
 #include <QTextBlockUserData>
 
 enum UserTextFormatProperty {
-    MessageIdqint64 = QTextFormat::Property::UserProperty,
-    TimeQDateTime,
-    SignalIdqint64,
-    Callsign,
-    OrbPlot,
-    Music,
+    SignalIdqint64 = QTextFormat::Property::UserProperty,
 };
 
 class ChatMessageUserData : public QTextBlockUserData {

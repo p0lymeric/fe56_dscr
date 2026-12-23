@@ -32,13 +32,13 @@ qt_add_executable(c13
     models/dictionarytablefilterproxymodel.h models/dictionarytablefilterproxymodel.cpp
     models/chatmodel.h models/chatmodel.cpp
 
+    widgets/chatmessageuserdata.h
     widgets/chatroomtab.h widgets/chatroomtab.cpp
     widgets/connectionpill.h widgets/connectionpill.cpp widgets/connectionpill.ui
     widgets/dictionarylongeditor.h widgets/dictionarylongeditor.cpp widgets/dictionarylongeditor.ui
     widgets/glorpviewer.h widgets/glorpviewer.cpp
     widgets/mamusicplayer.h widgets/mamusicplayer.cpp
     widgets/serverconnectdialog.h widgets/serverconnectdialog.cpp widgets/serverconnectdialog.ui
-    widgets/usertextformatproperty.h
 
     third_party/miniaudio/miniaudio.c
     third_party/sqlite/sqlite3.c
