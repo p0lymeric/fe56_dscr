@@ -23,17 +23,6 @@
 #include <QTabWidget>
 #include <QTextBlock>
 
-bool MainWindow::selectDictionaryEntry(qint64 id) {
-    this->ui->dictionaryFilterEdit->clear();
-    auto s = this->ui->dictionaryTable->model()->match(this->ui->dictionaryTable->model()->index(0, 0), Qt::DisplayRole, id, 1, Qt::MatchExactly);
-    if(!s.isEmpty()) {
-        this->ui->dictionaryTable->selectionModel()->setCurrentIndex(s.first(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-        this->ui->dictionaryTable->scrollTo(s.first(), QAbstractItemView::PositionAtCenter);
-        return true;
-    }
-    return false;
-}
-
 MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
@@ -263,11 +252,12 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
             }
             break;
         }
-        case QEvent::MouseButtonPress: {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick: {
             QMouseEvent *eventMouse = static_cast<QMouseEvent *>(event);
             QPointF documentPosition = eventMouse->pos() + QPointF(browser->horizontalScrollBar()->value(), browser->verticalScrollBar()->value());
             int mousedOverIdx = browser->document()->documentLayout()->hitTest(documentPosition, Qt::HitTestAccuracy::ExactHit);
-            if(mousedOverIdx >= 0 && eventMouse->button() == Qt::LeftButton) {
+            if(mousedOverIdx >= 0) {
                 QTextCursor cur(browser->document());
                 cur.setPosition(mousedOverIdx);
                 // need an inclusive selection otherwise hit detection will be offset leftwards
@@ -277,14 +267,16 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                     break;
                 }
                 ChatMessageUserData *cmuData = static_cast<ChatMessageUserData *>(cur.block().userData());
-                if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->localData.header.callsign.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.callsign.end) {
+                auto mouseButton = eventMouse->button();
+                auto modifiers = eventMouse->modifiers();
+                if(mouseButton == Qt::LeftButton && cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->localData.header.callsign.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.callsign.end) {
                     this->myMusicPlayer.load(DscrCallsign::calcCanonicalLeitmotif(cmuData->sharedData->trns.msg.from));
                     this->myMusicPlayer.play();
-                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->trns.encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
+                } else if(eventMouse->button() == Qt::LeftButton && cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->trns.encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
                     if(!this->selectDictionaryEntry(*cmuData->sharedData->trns.encKey)) {
                         this->ui->addDictionaryId->setText(QString::number(*cmuData->sharedData->trns.encKey));
                     }
-                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Message) {
+                } else if((mouseButton == Qt::LeftButton || mouseButton == Qt::MiddleButton) && cmuData->kind == ChatMessageUserData::BlockKind::Message) {
                     auto bisectCandidate = std::lower_bound(
                         cmuData->localData.message.idRanges->cbegin(),
                         cmuData->localData.message.idRanges->cend(),
@@ -294,14 +286,18 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                         }
                     );
                     if(bisectCandidate != cmuData->localData.message.idRanges->cend() && bisectCandidate->range.start < cur.positionInBlock()) {
-                        if(!this->selectDictionaryEntry(bisectCandidate->id)) {
-                            this->ui->addDictionaryId->setText(QString::number(bisectCandidate->id));
+                        if(mouseButton == Qt::MiddleButton || (mouseButton == Qt::LeftButton && modifiers & Qt::ControlModifier)) {
+                            this->insertSymbolInMessageEditor(bisectCandidate->id);
+                        } else if(mouseButton == Qt::LeftButton) {
+                            if(!this->selectDictionaryEntry(bisectCandidate->id)) {
+                                this->ui->addDictionaryId->setText(QString::number(bisectCandidate->id));
+                            }
                         }
                     }
-                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Attachment && cmuData->localData.attachment.kind == ChatMessageUserData::AttachmentKind::OrbPlot) {
+                } else if(mouseButton == Qt::LeftButton && cmuData->kind == ChatMessageUserData::BlockKind::Attachment && cmuData->localData.attachment.kind == ChatMessageUserData::AttachmentKind::OrbPlot) {
                     this->ui->glOrPViewer->load53(std::get<DscrSpecialPlot>(cmuData->sharedData->trns.specSequences[cmuData->localData.attachment.idx].attachment));
                     this->ui->glOrPViewer->update();
-                } else if(cmuData->kind == ChatMessageUserData::BlockKind::Attachment && cmuData->localData.attachment.kind == ChatMessageUserData::AttachmentKind::Music) {
+                } else if(mouseButton == Qt::LeftButton && cmuData->kind == ChatMessageUserData::BlockKind::Attachment && cmuData->localData.attachment.kind == ChatMessageUserData::AttachmentKind::Music) {
                     this->myMusicPlayer.load(std::get<DscrSpecialMusic>(cmuData->sharedData->trns.specSequences[cmuData->localData.attachment.idx].attachment));
                     this->myMusicPlayer.play();
                 }
@@ -352,7 +348,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
                 }
                 break;
             }
-            case QEvent::MouseButtonPress: {
+            case QEvent::MouseButtonPress:
+            case QEvent::MouseButtonDblClick: {
                 QMouseEvent *eventMouse = static_cast<QMouseEvent *>(event);
                 QPointF documentPosition = eventMouse->pos() + QPointF(this->ui->messageEditor->horizontalScrollBar()->value(), this->ui->messageEditor->verticalScrollBar()->value());
                 int mousedOverIdx = this->ui->messageEditor->document()->documentLayout()->hitTest(documentPosition, Qt::HitTestAccuracy::ExactHit);
@@ -614,6 +611,33 @@ void MainWindow::onDscrClientCallSignsChanged(const QDateTime &time, const QVect
     }
     users.sort();
     this->usersModel.setStringList(users);
+}
+
+bool MainWindow::selectDictionaryEntry(qint64 id) {
+    this->ui->dictionaryFilterEdit->clear();
+    auto s = this->ui->dictionaryTable->model()->match(this->ui->dictionaryTable->model()->index(0, 0), Qt::DisplayRole, id, 1, Qt::MatchExactly);
+    if(!s.isEmpty()) {
+        this->ui->dictionaryTable->selectionModel()->setCurrentIndex(s.first(), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        this->ui->dictionaryTable->scrollTo(s.first(), QAbstractItemView::PositionAtCenter);
+        return true;
+    }
+    return false;
+}
+
+bool MainWindow::insertSymbolInMessageEditor(qint64 id) {
+    QTextCursor cur(this->ui->messageEditor->document());
+    cur.movePosition(QTextCursor::End);
+    cur.beginEditBlock();
+    if(!cur.atBlockStart() && !cur.block().text().endsWith(" ")) {
+        cur.insertText(" ");
+    }
+    // TODO this assumes the translator will emit |<id> and not @<id>_UNDEF
+    // (which it is currently hardcoded to do for display)
+    cur.insertText(this->core->dictionary.translateReformatter(id));
+    cur.endEditBlock();
+    // TODO return false if inserting would create ambiguity
+    // TODO insert at cursor?
+    return true;
 }
 
 int MainWindow::findOrCreateChatroomTab(EncKeySelect const &encKeySelect) {

@@ -33,6 +33,7 @@ private slots:
 private:
     bool eventFilterChatBrowser(QTextBrowser *browser, QEvent *event);
     bool selectDictionaryEntry(qint64 id);
+    bool insertSymbolInMessageEditor(qint64 id);
 
     int findOrCreateChatroomTab(EncKeySelect const &encKeySelect);
     int createNewChatroomTab(EncKeySelect const &encKeySelect);
