@@ -25,6 +25,42 @@ enum class TransmissionProcessorOrigin {
     MFromMeMatched = 3
 };
 
+class TransmissionFilter {
+public:
+    struct MemoInfo {
+        qint64 callsign;
+        std::optional<qint64> seq;
+        std::optional<qint64> encKey;
+        TransmissionProcessorOrigin origin;
+        bool duplicate;
+    };
+
+    struct Result {
+        std::optional<MemoInfo> memoInfo;
+        std::optional<qint64> matchedTxId;
+    };
+
+    static constexpr int MAX_ITEMS_IN_RX_DEDUPE_BUFFER = 128;
+    static constexpr int MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED = 16;
+    static constexpr int MAX_M_MSG_IN_TX_UNMATCHED_BUFFER = 16;
+
+    TransmissionFilter::Result processMessage(qint64 id, TransmissionProcessorDirection direction, const DscrMessage &msg);
+    // void reset();
+    void onNewSession();
+    void pushTransmission(const DscrTransmission &trns);
+    std::optional<qint64> getActualCallsign() const;
+
+private:
+    std::optional<qint64> desiredCallsign;
+    std::optional<qint64> actualCallsign;
+
+    QHash<DscrTransmission, qsizetype> rxDeduplicationHash;
+    QList<DscrTransmission> rxDeduplicationQueue;
+    bool rxDeduplicationActive = false;
+
+    QList<std::tuple<qint64, DscrTransmission, qsizetype>> txUnmatchedBuffer;
+};
+
 class TransmissionProcessor : public QObject {
     Q_OBJECT
 
@@ -47,38 +83,15 @@ signals:
     void callSignsChanged(const QDateTime &time, const QVector<qint64> &callSigns);
 
 private:
-    static constexpr int MAX_ITEMS_IN_RX_DEDUPE_BUFFER = 128;
-    static constexpr int MAX_R_MSG_BEFORE_DECLARING_TX_UNMATCHED = 16;
-    static constexpr int MAX_M_MSG_IN_TX_UNMATCHED_BUFFER = 16;
-
     QVector<DscrTransmission> getDbRxTransmissions(qint64 limit);
-
-    bool processMessage(
-        std::optional<qint64> &desiredCallsign,
-        std::optional<qint64> &actualCallsign,
-        qint64 id,
-        TransmissionProcessorDirection direction,
-        const DscrMessage &msg,
-        QHash<DscrTransmission, qsizetype> &rxDeduplicationHash,
-        QList<DscrTransmission> &rxDeduplicationQueue,
-        bool &rxDeduplicationActive,
-        QList<std::tuple<qint64, DscrTransmission, qsizetype>> &txUnmatchedBuffer,
-        bool &isDuplicate,
-        std::optional<qint64> &matchedTxId
-    );
+    bool pushFilterResult(qint64 msgId, const TransmissionFilter::Result &result);
 
     bool taskRegenerateMemoTransmissions();
 
     Database *db;
     Settings *settings;
 
-    std::optional<qint64> desiredCallsign;
-    std::optional<qint64> actualCallsign;
-
-    QHash<DscrTransmission, qsizetype> rxDeduplicationHash;
-    QList<DscrTransmission> rxDeduplicationQueue;
-    bool rxDeduplicationActive = false;
-    QList<std::tuple<qint64, DscrTransmission, qsizetype>> txUnmatchedBuffer;
+    TransmissionFilter filter;
 
     PreparedSqliteStmt prepInsertIntoMemoTransmissions;
     PreparedSqliteStmt prepMarkMFromMeMatched;
