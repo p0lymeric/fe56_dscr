@@ -272,7 +272,7 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                 if(mouseButton == Qt::LeftButton && cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->localData.header.callsign.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.callsign.end) {
                     this->myMusicPlayer.load(DscrCallsign::calcCanonicalLeitmotif(cmuData->sharedData->trns.msg.from));
                     this->myMusicPlayer.play();
-                } else if(eventMouse->button() == Qt::LeftButton && cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->trns.encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
+                } else if(mouseButton == Qt::LeftButton && cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->sharedData->trns.encKey.has_value() && cmuData->localData.header.room.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.room.end) {
                     if(!this->selectDictionaryEntry(*cmuData->sharedData->trns.encKey)) {
                         this->ui->addDictionaryId->setText(QString::number(*cmuData->sharedData->trns.encKey));
                     }

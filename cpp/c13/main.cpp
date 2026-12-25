@@ -1,16 +1,18 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QCommandLineOption>
+#include <QCommandLineParser>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
-#include <QGuiApplication>
 #include <QLockFile>
 #include <QMessageBox>
 #include <QMutex>
 #include <QOpenGLContext>
+#include <QStandardPaths>
 #include <QSurfaceFormat>
 
 static QtMessageHandler originalHandler = nullptr;
@@ -48,11 +50,74 @@ static void loadQrcFonts() {
 int main(int argc, char *argv[]) {
     QApplication a(argc, argv);
 
-    QGuiApplication::setApplicationDisplayName("C13");
+    // Non-localizable name for generating filesystem paths
+    QApplication::setApplicationName("c13-dscr-client");
+    // Disable Qt's disk shader cache, which appears to cache one trivial blit shader when a GL context is created
+    QApplication::setAttribute(Qt::AA_DisableShaderDiskCache);
 
-    // TODO portable or AppData/XDG_DATA_HOME/Application Support
-    QDir appDataRoot(QCoreApplication::applicationDirPath());
-    QString filePrefix = "c13";
+    QCommandLineParser clp;
+    clp.addHelpOption();
+    clp.addVersionOption();
+    // QCommandLineOption langOption("lang", "Set the startup <locale> of the application.", "locale");
+    QCommandLineOption dataOption("data", "Store application data, including dictionary and messages in <dir>.", "dir");
+    clp.addOptions({
+        // langOption,
+        dataOption,
+    });
+
+    clp.process(a);
+
+    // Localizable name displayed on app windows
+    QApplication::setApplicationDisplayName("C13");
+
+    QDir appDataRoot;
+    if(clp.isSet(dataOption)) {
+        // make at most one directory level
+        QString dataOptionValue = clp.value(dataOption);
+        appDataRoot = dataOptionValue;
+        if(dataOptionValue.isEmpty() || (!appDataRoot.exists() && !QDir().mkdir(dataOptionValue))) {
+            qCritical() << "Failed to access or create C13's application data directory.";
+            QMessageBox::critical(nullptr, "C13", "Failed to access or create C13's application data directory.");
+            return 1;
+        }
+    } else {
+        QDir appExecRoot = QDir(QApplication::applicationDirPath());
+        if(QFileInfo(appExecRoot.filePath("c13-portable-data")).isDir()) {
+            appDataRoot = appExecRoot.filePath("c13-portable-data");
+        } else {
+#ifdef Q_OS_MACOS
+            bool expectedAppBundleHierarchy = false;
+            if(appExecRoot.dirName().compare("MacOS", Qt::CaseInsensitive) == 0) {
+                appExecRoot.cdUp();
+                if(appExecRoot.dirName().compare("Contents", Qt::CaseInsensitive) == 0) {
+                    appExecRoot.cdUp();
+                    if(appExecRoot.dirName().endsWith(".app", Qt::CaseInsensitive)) {
+                        appExecRoot.cdUp();
+                        expectedAppBundleHierarchy = true;
+                    }
+                }
+            }
+            if(expectedAppBundleHierarchy && QFileInfo(appExecRoot.filePath("c13-portable-data")).isDir()) {
+                appDataRoot = appExecRoot.filePath("c13-portable-data");
+            } else
+#endif
+            {
+                QString appLocalDataPath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+                if(appLocalDataPath.isEmpty()) {
+                    qCritical() << "Failed to determine C13's application data directory.";
+                    QMessageBox::critical(nullptr, "C13", "Failed to determine C13's application data directory.");
+                    return 1;
+                }
+                appDataRoot = QDir(appLocalDataPath);
+                // make directory along with parents
+                if(!appDataRoot.mkpath(".")) {
+                    qCritical() << "Failed to access or create C13's application data directory.";
+                    QMessageBox::critical(nullptr, "C13", "Failed to access or create C13's application data directory.");
+                    return 1;
+                }
+            }
+        }
+    }
 
     // Perform initial styling
     QApplication::setStyle("fusion");
@@ -71,8 +136,8 @@ int main(int argc, char *argv[]) {
     QApplication::setFont(QFont("B612 Mono", 11));
 
     // c13.lock protects against concurrent app launches mutually clobbering c13.log and c13.sqlite3
-    // This could be generalized in the future if the app were to receive a file prefix argument
-    QLockFile processLock(appDataRoot.filePath(QString("%1.lock").arg(filePrefix)));
+    // Writing the lock file also verifies whether the given data directory is writable.
+    QLockFile processLock(appDataRoot.filePath("c13.lock"));
     if(!processLock.tryLock()) {
         qCritical() << "Could not acquire c13.lock. Maybe another instance of C13 is already running?";
         QMessageBox::critical(nullptr, "C13", "Could not acquire c13.lock. Maybe another instance of C13 is already running?");
@@ -80,7 +145,7 @@ int main(int argc, char *argv[]) {
     }
 
     // Try to open a log file
-    logToFileHandle.setFileName(appDataRoot.filePath(QString("%1.log").arg(filePrefix)));
+    logToFileHandle.setFileName(appDataRoot.filePath("c13.log"));
     if(logToFileHandle.open(QIODevice::WriteOnly | QIODevice::Text)) {
         originalHandler = qInstallMessageHandler(&logToFile);
     } else {
@@ -89,7 +154,7 @@ int main(int argc, char *argv[]) {
 
     // Initialize the core
     MainCore c;
-    if(!c.open(appDataRoot.filePath(QString("%1.sqlite3").arg(filePrefix)))) {
+    if(!c.open(appDataRoot.filePath("c13.sqlite3"))) {
         // TODO give more context around the error (newer schema, error preparing statements, etc.)
         qCritical() << "Could not load or create c13.sqlite3. Maybe the database is malformed or targets a newer version?";
         QMessageBox::critical(nullptr, "C13", "Could not load or create c13.sqlite3. Maybe the database is malformed or targets a newer version?");

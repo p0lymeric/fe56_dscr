@@ -80,6 +80,16 @@ else()
     target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+# Generate c13-portable-data so test runs do not clobber user profile state
+if(APPLE)
+    # BUNDLE DESTINATION
+    set(C13_PORTABLE_DATA_DIR c13-portable-data)
+else()
+    # RUNTIME DESTINATION
+    set(C13_PORTABLE_DATA_DIR ${CMAKE_INSTALL_BINDIR}/c13-portable-data)
+endif()
+install(DIRECTORY DESTINATION ${C13_PORTABLE_DATA_DIR})
+
 install(TARGETS c13
     BUNDLE  DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
