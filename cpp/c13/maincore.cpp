@@ -1,5 +1,4 @@
 #include "maincore.h"
-#include "database/wsmessagelog.h"
 
 MainCore::MainCore(QObject *parent) : QObject{parent} {
     QObject::connect(&this->dscrClient, &DscrClient::connected, &this->wsMessageLog, &WsMessageLog::onDscrClientConnected);
@@ -14,8 +13,8 @@ MainCore::MainCore(QObject *parent) : QObject{parent} {
 MainCore::~MainCore() {
 }
 
-bool MainCore::open(const QString &dbPath) {
-    if(!this->database.open(dbPath)) {
+bool MainCore::open(const QString &dbDirPath, const QString &mainDbFileName, const QString &messagesDbFileName) {
+    if(this->database.open(dbDirPath, mainDbFileName, messagesDbFileName) != DbOpenResult::Success) {
         return false;
     }
 

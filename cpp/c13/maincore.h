@@ -15,7 +15,7 @@ public:
     explicit MainCore(QObject *parent = nullptr);
     ~MainCore();
 
-    bool open(const QString &dbPath);
+    bool open(const QString &dbDirPath, const QString &mainDbFileName, const QString &messagesDbFileName);
     bool isOpen() const;
 
     Database database;

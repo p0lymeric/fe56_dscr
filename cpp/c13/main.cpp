@@ -154,10 +154,10 @@ int main(int argc, char *argv[]) {
 
     // Initialize the core
     MainCore c;
-    if(!c.open(appDataRoot.filePath("c13.sqlite3"))) {
+    if(!c.open(appDataRoot.path(), "c13.sqlite3", "c13-messages.sqlite3")) {
         // TODO give more context around the error (newer schema, error preparing statements, etc.)
-        qCritical() << "Could not load or create c13.sqlite3. Maybe the database is malformed or targets a newer version?";
-        QMessageBox::critical(nullptr, "C13", "Could not load or create c13.sqlite3. Maybe the database is malformed or targets a newer version?");
+        qCritical() << "Could not load or create C13's database.";
+        QMessageBox::critical(nullptr, "C13", "Could not load or create C13's database.");
         return 1;
     }
 
