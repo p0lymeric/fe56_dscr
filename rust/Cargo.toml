@@ -14,6 +14,9 @@ members = [
 clap = { version = "4.6.10", features = ["derive"] }
 criterion = { version = "0.8", features = ["html_reports"] }
 
+[profile.release]
+trim-paths = "object"
+
 [profile.release-dbg]
 inherits = "release"
 debug = true
