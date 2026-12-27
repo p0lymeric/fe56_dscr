@@ -1,5 +1,7 @@
 #include "database/settings.h"
 
+#include "json.hpp"
+
 Settings::Settings(QObject *parent) : QObject{parent} {
 }
 
@@ -65,6 +67,19 @@ QString Settings::getQString(const QString &key, const QString &default_) {
         return *val;
     }
     return default_;
+}
+
+nlohmann::json Settings::getJson(const QString &key, const nlohmann::json &default_) {
+    SqliteConnWrapper &conn = this->db->getConn();
+    nlohmann::json val = nlohmann::json::value_t::discarded;
+    conn.exec(this->prepGetSetting, { { ":key", key } }, [&val](sqlite3_stmt *stmt) -> bool {
+        val = SqliteConnWrapper::column_json(stmt, 0);
+        return false;
+    });
+    if(val.is_discarded()) {
+        return default_;
+    }
+    return val;
 }
 
 bool Settings::upsert(const QString &key, const SqliteConnWrapper::SqliteBindingDT &val) {

@@ -23,6 +23,14 @@ void DictionaryTableModel::init(Dictionary *pDictionary) {
     QObject::connect(this->dictionary, &Dictionary::endInsertRows, this, [&]() {
         this->endInsertRows();
     });
+    QObject::connect(this->dictionary, &Dictionary::beginRemoveRows, this, [&](qsizetype flatIdxStart, qsizetype flatIdxEndIncl) {
+        int rowStart = static_cast<int>(flatIdxStart);
+        int rowEndIncl = static_cast<int>(flatIdxEndIncl);
+        this->beginRemoveRows(QModelIndex(), rowStart, rowEndIncl);
+    });
+    QObject::connect(this->dictionary, &Dictionary::endRemoveRows, this, [&]() {
+        this->endRemoveRows();
+    });
     this->endResetModel();
 }
 
@@ -34,7 +42,7 @@ int DictionaryTableModel::rowCount(const QModelIndex &parent) const {
     if(this->dictionary == nullptr) {
         return 0;
     }
-    return this->dictionary->getNumDefinitionsNonArchived();
+    return this->dictionary->getNumDefinitions();
 }
 
 int DictionaryTableModel::columnCount(const QModelIndex &parent) const {
@@ -111,9 +119,3 @@ bool DictionaryTableModel::setData(const QModelIndex &index, const QVariant &val
         }
     }
 }
-
-// bool insertRows(int row, int count, const QModelIndex &parent) {
-// }
-
-// bool removeRows(int row, int count, const QModelIndex &parent) {
-// }

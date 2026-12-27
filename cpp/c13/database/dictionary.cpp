@@ -25,7 +25,6 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
         VALUES(:signal, 0, :descr, :fmt_before, :fmt_after, :fmt_break_on_double)
         ON CONFLICT(signal)
         DO UPDATE SET
-            archived=0,
             descr=:descr,
             fmt_before=:fmt_before,
             fmt_after=:fmt_after,
@@ -51,7 +50,7 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
 
     // LEFT JOIN to include dictionary entries without translations
     if(!conn.exec(R"(
-        SELECT d.signal, t.word, d.fmt_before, d.fmt_after, d.fmt_break_on_double, d.descr, t.revision, t.mtime_posix_ms
+        SELECT d.signal, d.archived, t.word, d.fmt_before, d.fmt_after, d.fmt_break_on_double, d.descr, t.revision, t.mtime_posix_ms
         FROM user_dictionary AS d
         LEFT JOIN user_translations AS t
         ON d.signal=t.signal
@@ -60,21 +59,21 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
             FROM user_translations
             WHERE signal=d.signal
         )
-        WHERE d.archived=0
         ORDER BY d.signal DESC
     )", {}, [this, &conn](sqlite3_stmt *stmt) -> bool {
         qint64 id = sqlite3_column_int64(stmt, 0);
-        const QString word = conn.column_qstring(stmt, 1);
-        int fmtBefore = sqlite3_column_int(stmt, 2);
-        int fmtAfter = sqlite3_column_int(stmt, 3);
-        int breakOnDouble = sqlite3_column_int(stmt, 4);
-        const QString desc = conn.column_qstring(stmt, 5);
+        bool archived = sqlite3_column_int(stmt, 1);
+        const QString word = conn.column_qstring(stmt, 2);
+        int fmtBefore = sqlite3_column_int(stmt, 3);
+        int fmtAfter = sqlite3_column_int(stmt, 4);
+        int breakOnDouble = sqlite3_column_int(stmt, 5);
+        const QString desc = conn.column_qstring(stmt, 6);
         // Take advantage of the fact that a nonexistent translation will be revision 0
-        qint64 revision = sqlite3_column_int64(stmt, 6);
-        qint64 mtimePosixMs = sqlite3_column_int64(stmt, 7);
+        qint64 revision = sqlite3_column_int64(stmt, 7);
+        qint64 mtimePosixMs = sqlite3_column_int64(stmt, 8);
 
         // Add to Fe56 dictionary
-        if(revision > 0) {
+        if(revision > 0 && !archived) {
             const QByteArray wordUtf8 = word.toUtf8();
             Fe56Formatting formatting {
                 static_cast<Fe56SpacingKind>(fmtBefore),
@@ -88,6 +87,7 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
         signalToEntriesFlat[id] = entriesFlat.size();
         entriesFlat.append(Definition {
             id,
+            archived,
             desc,
             static_cast<Spacing>(fmtBefore),
             static_cast<Spacing>(fmtAfter),
@@ -112,7 +112,7 @@ bool Dictionary::init(Database *pDb, Settings *pSettings) {
     return true;
 }
 
-qsizetype Dictionary::getNumDefinitionsNonArchived() const {
+qsizetype Dictionary::getNumDefinitions() const {
     return this->entriesFlat.size();
 }
 
@@ -148,7 +148,6 @@ bool Dictionary::relink(qint64 signal, qint64 signalTo) {
     if(!this->db->scopedTransaction([&](Database &db) {
         SqliteConnWrapper &conn = db.getConn();
 
-        // TODO this will fail if the destination is archived
         if(!conn.exec(R"(
             INSERT INTO user_dictionary(signal, archived, descr, fmt_before, fmt_after, fmt_break_on_double)
             SELECT :to, archived, descr, fmt_before, fmt_after, fmt_break_on_double
@@ -197,7 +196,6 @@ bool Dictionary::relink(qint64 signal, qint64 signalTo) {
     def.signal = signalTo;
     this->signalToEntriesFlat.remove(signal);
     this->signalToEntriesFlat.insert(signalTo, flatIdx);
-    // TODO reorder position in flat map
 
     // Fe56
     fe56_dictionary_remove(this->fe56Dictionary, signal);
@@ -281,12 +279,13 @@ bool Dictionary::rename(qint64 signal, const QString &word) {
 bool Dictionary::add(qint64 signal) {
     // Lookup
     auto it = this->signalToEntriesFlat.constFind(signal);
-    if(it != this->signalToEntriesFlat.cend()) {
+    if(it != this->signalToEntriesFlat.cend() && !this->entriesFlat[*it].archived) {
         return false;
     }
 
     Definition def = Definition {
         signal,
+        false,
         "??? ADD NOTES HERE ???",
         static_cast<Spacing>(this->settings->getInt64("dictionary.beforeUserDefaultMode", static_cast<qint64>(Spacing::Space))),
         static_cast<Spacing>(this->settings->getInt64("dictionary.afterUserDefaultMode", static_cast<qint64>(Spacing::Newline))),
@@ -365,12 +364,17 @@ bool Dictionary::add(qint64 signal) {
     }
 
     // Flat
-    qsizetype flatIdx = this->entriesFlat.size();
-    this->signalToEntriesFlat[signal] = flatIdx;
-    emit this->beginInsertRows(flatIdx, flatIdx);
-    this->entriesFlat.append(def);
-    emit this->endInsertRows();
-    // TODO insort
+    if(it != this->signalToEntriesFlat.cend()) {
+        // TODO clean up
+        this->entriesFlat[*it] = def;
+        emit this->dataChanged(*it, *it);
+    } else {
+        qsizetype flatIdx = this->entriesFlat.size();
+        this->signalToEntriesFlat[signal] = flatIdx;
+        emit this->beginInsertRows(flatIdx, flatIdx);
+        this->entriesFlat.append(def);
+        emit this->endInsertRows();
+    }
 
     // Fe56
     if(def.revision > 0) {
@@ -386,7 +390,7 @@ bool Dictionary::add(qint64 signal) {
     return true;
 }
 
-bool Dictionary::reannotate(qint64 signal, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble) {
+bool Dictionary::reannotate(qint64 signal, bool archived, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble) {
     // Lookup
     auto it = this->signalToEntriesFlat.constFind(signal);
     if(it == this->signalToEntriesFlat.cend()) {
@@ -406,10 +410,11 @@ bool Dictionary::reannotate(qint64 signal, const QString &descr, int fmtBefore, 
     SqliteConnWrapper &conn = this->db->getConn();
     if(!conn.exec(R"(
         UPDATE user_dictionary
-        SET descr=:descr, fmt_before=:fmt_before, fmt_after=:fmt_after, fmt_break_on_double=:fmt_break_on_double
+        SET archived=:archived, descr=:descr, fmt_before=:fmt_before, fmt_after=:fmt_after, fmt_break_on_double=:fmt_break_on_double
         WHERE signal=:signal
     )", {
         {":signal", signal},
+        {":archived", archived},
         {":descr", descr},
         {":fmt_before", fmtBefore},
         {":fmt_after", fmtAfter},
@@ -419,6 +424,7 @@ bool Dictionary::reannotate(qint64 signal, const QString &descr, int fmtBefore, 
     }
 
     // Flat
+    def.archived = archived;
     def.desc = descr;
     def.formatBefore = static_cast<Spacing>(fmtBefore);
     def.formatAfter = static_cast<Spacing>(fmtAfter);
@@ -426,15 +432,76 @@ bool Dictionary::reannotate(qint64 signal, const QString &descr, int fmtBefore, 
 
     // Fe56
     fe56_dictionary_remove(this->fe56Dictionary, signal);
-    const QByteArray wordUtf8 = def.word.toUtf8();
-    Fe56Formatting formatting {
-        static_cast<Fe56SpacingKind>(def.formatBefore),
-        static_cast<Fe56SpacingKind>(def.formatAfter),
-        def.breakOnDouble,
-    };
-    fe56_dictionary_add(this->fe56Dictionary, signal, reinterpret_cast<const uint8_t*>(wordUtf8.data()), wordUtf8.size(), formatting);
+    if(def.revision > 0 && !def.archived) {
+        const QByteArray wordUtf8 = def.word.toUtf8();
+        Fe56Formatting formatting {
+            static_cast<Fe56SpacingKind>(def.formatBefore),
+            static_cast<Fe56SpacingKind>(def.formatAfter),
+            def.breakOnDouble,
+        };
+        fe56_dictionary_add(this->fe56Dictionary, signal, reinterpret_cast<const uint8_t*>(wordUtf8.data()), wordUtf8.size(), formatting);
+    }
 
-    // emit this->dataChanged(flatIdx, flatIdx);
+    emit this->dataChanged(flatIdx, flatIdx);
+    return true;
+}
+
+bool Dictionary::remove(qint64 signal) {
+    // Lookup
+    auto it = this->signalToEntriesFlat.constFind(signal);
+    if(it == this->signalToEntriesFlat.cend()) {
+        return false;
+    }
+
+    // SQL
+    if(!this->db->scopedTransaction([&](Database &db) {
+        SqliteConnWrapper &conn = db.getConn();
+        if(!conn.exec(R"(
+            DELETE FROM user_translations
+            WHERE signal=:signal
+        )", {
+            {":signal", signal},
+        })) {
+            return false;
+        }
+
+        if(!conn.exec(R"(
+            DELETE FROM user_dictionary
+            WHERE signal=:signal
+        )", {
+            {":signal", signal},
+        })) {
+            return false;
+        }
+
+        return true;
+    })) {
+        // return from function due to abort in lambda
+        return false;
+    }
+
+    // Debounce
+    // Invalidate if we delete the signal currently measured
+    if(this->timeSinceLastEdit.isValid() && this->lastEditedSignal == signal) {
+        this->timeSinceLastEdit.invalidate();
+    }
+
+    // Flat
+    // Exchange with the last entry to avoid shuffling an entire vector
+    qsizetype flatIdx = *it;
+    if(flatIdx != this->entriesFlat.size() - 1) {
+        this->entriesFlat[flatIdx] = this->entriesFlat.back();
+        this->signalToEntriesFlat[this->entriesFlat[flatIdx].signal] = flatIdx;
+        emit this->dataChanged(flatIdx, flatIdx);
+    }
+    emit this->beginRemoveRows(this->entriesFlat.size() - 1, this->entriesFlat.size() - 1);
+    this->signalToEntriesFlat.remove(signal);
+    this->entriesFlat.pop_back();
+    emit this->endRemoveRows();
+
+    // Fe56
+    fe56_dictionary_remove(this->fe56Dictionary, signal);
+
     return true;
 }
 
@@ -654,7 +721,6 @@ void Dictionary::exportJsonDictionary(const QString &fileName) {
             FROM user_translations
             WHERE signal=d.signal
         )
-        WHERE d.archived=0
         ORDER BY d.signal DESC
     )", {}, [&](sqlite3_stmt *stmt) -> bool {
         qint64 id = sqlite3_column_int64(stmt, 0);

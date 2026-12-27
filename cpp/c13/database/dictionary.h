@@ -20,6 +20,7 @@ enum class Spacing {
 
 struct Definition {
     qint64 signal;
+    bool archived;
     QString desc;
     Spacing formatBefore;
     Spacing formatAfter;
@@ -37,14 +38,15 @@ public:
 
     bool init(Database *pDb, Settings *pSettings);
 
-    qsizetype getNumDefinitionsNonArchived() const;
+    qsizetype getNumDefinitions() const;
     const Definition &getDefinitionFlat(qsizetype flatIdx) const;
     const std::optional<Definition> getDefinition(qint64 signal) const;
 
     bool relink(qint64 signal, qint64 signalTo);
     bool rename(qint64 signal, const QString &word);
     bool add(qint64 signal);
-    bool reannotate(qint64 signal, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble);
+    bool reannotate(qint64 signal, bool archived, const QString &descr, int fmtBefore, int fmtAfter, bool breakOnDouble);
+    bool remove(qint64 signal);
 
     QString translateReformatter(qint64 signal);
     QString translateReformatter(QSpan<const qint64> signalz);
@@ -64,6 +66,8 @@ signals:
     // For DictionaryTableModel
     void beginInsertRows(qsizetype flatIdxStart, qsizetype flatIdxEndIncl);
     void endInsertRows();
+    void beginRemoveRows(qsizetype flatIdxStart, qsizetype flatIdxEndIncl);
+    void endRemoveRows();
     // For DictionaryLongEditor
     void relinked(qint64 signal, qint64 signalTo);
     void renamed(qint64 signal, const QString &word);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "database/database.h"
+#include "json_fwd.hpp"
 
 #include <optional>
 #include <QObject>
@@ -17,6 +18,7 @@ public:
     SqliteConnWrapper::SqliteReturnDT get(const QString &key, const SqliteConnWrapper::SqliteReturnDT &default_);
     qint64 getInt64(const QString &key, qint64 default_);
     QString getQString(const QString &key, const QString &default_);
+    nlohmann::json getJson(const QString &key, const nlohmann::json &default_);
 
     bool upsert(const QString &key, const SqliteConnWrapper::SqliteBindingDT &val);
 

@@ -15,7 +15,7 @@ void DictionaryLongEditor::init(Dictionary *pDictionary) {
     QObject::connect(pDictionary, &Dictionary::renamed, this, &DictionaryLongEditor::onDictionaryRenamed);
 
     QObject::connect(this, &DictionaryLongEditor::saveButtonClicked, this, [this, pDictionary](qint64 origSignal, const Definition &def) {
-        pDictionary->reannotate(origSignal, def.desc, static_cast<int>(def.formatBefore), static_cast<int>(def.formatAfter), def.breakOnDouble);
+        pDictionary->reannotate(origSignal, false, def.desc, static_cast<int>(def.formatBefore), static_cast<int>(def.formatAfter), def.breakOnDouble);
         if(def.word != "") {
             pDictionary->rename(origSignal, def.word);
         }
@@ -105,6 +105,7 @@ void DictionaryLongEditor::onSaveButtonClicked(bool /*checked*/) {
         };
         Definition newDef = Definition {
             this->ui->signalEdit->text().toLongLong(&ok),
+            false,
             this->ui->notesEdit->toPlainText(),
             buttonsToSpacing(this->ui->before0Button, this->ui->beforeSpButton, this->ui->beforeNlButton, this->ui->before2NlButton),
             buttonsToSpacing(this->ui->after0Button, this->ui->afterSpButton, this->ui->afterNlButton, this->ui->after2NlButton),

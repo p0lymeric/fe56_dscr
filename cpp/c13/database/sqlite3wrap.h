@@ -1,18 +1,19 @@
 #pragma once
 
+#include <functional>
 #include <list>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
-#include <functional>
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QString>
 #include <QStringView>
 
 #include "sqlite3.h"
+#include "json_fwd.hpp"
 
 // Another sqlite3 C++ wrapper
 //
@@ -26,7 +27,7 @@ using PreparedSqliteStmt = std::unique_ptr<sqlite3_stmt, SqliteStmtDeleter>;
 
 class SqliteConnWrapper {
 public:
-    using SqliteBindingDT = std::variant<std::monostate, qint64, double, QStringView, QByteArrayView>;
+    using SqliteBindingDT = std::variant<std::monostate, qint64, double, QStringView, QByteArrayView, std::reference_wrapper<const nlohmann::json>>;
     using SqliteReturnDT = std::variant<std::monostate, qint64, double, QString, QByteArray>;
 
     SqliteConnWrapper();
@@ -54,6 +55,7 @@ public:
     static SqliteConnWrapper::SqliteReturnDT column_any(sqlite3_stmt *stmt, int col);
     static QString column_qstring(sqlite3_stmt *stmt, int col);
     static QByteArray column_qbytearray(sqlite3_stmt *stmt, int col);
+    static nlohmann::json column_json(sqlite3_stmt *stmt, int col);
 
 private:
     // the sqlite3 handle. if conn is NULL, there is no active connection.

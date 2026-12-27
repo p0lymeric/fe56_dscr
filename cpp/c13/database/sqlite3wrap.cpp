@@ -2,6 +2,8 @@
 
 #include "database/sqlite3wrap.h"
 
+#include "json.hpp"
+
 #include <QDebug>
 #ifdef _CRASH_APP_ON_DB_RUNTIME_ERROR
 // #include <QApplication>
@@ -110,25 +112,12 @@ bool SqliteConnWrapper::bind(PreparedSqliteStmt &stmt, const std::list<std::pair
             [p_stmt, parameter_idx](std::monostate) -> int {
                 return sqlite3_bind_null(p_stmt, parameter_idx);
             },
-            // [p_stmt, parameter_idx](int32_t i32) -> int {
-            //     return sqlite3_bind_int(p_stmt, parameter_idx, i32);
-            // },
             [p_stmt, parameter_idx](qint64 i64) -> int {
                 return sqlite3_bind_int64(p_stmt, parameter_idx, i64);
             },
             [p_stmt, parameter_idx](double dbl) -> int {
                 return sqlite3_bind_double(p_stmt, parameter_idx, dbl);
             },
-            // [p_stmt, parameter_idx, copy](std::string_view str) -> int {
-            //     // "If a non-negative fourth parameter is provided [...] then that parameter must be the byte offset where the NUL terminator would occur assuming the string were NUL terminated."
-            //     // "If the third parameter to sqlite3_bind_text() or [...] is a NULL pointer then the fourth parameter is ignored and the end result is the same as sqlite3_bind_null()."
-            //     const char *zData = str.data() == nullptr ? "" : str.data();
-            //     if(copy) {
-            //         return sqlite3_bind_text64(p_stmt, parameter_idx, zData, str.length(), SQLITE_TRANSIENT, SQLITE_UTF8);
-            //     } else {
-            //         return sqlite3_bind_text64(p_stmt, parameter_idx, zData, str.length(), SQLITE_STATIC, SQLITE_UTF8);
-            //     }
-            // },
             [p_stmt, parameter_idx, copy](QStringView qstr) -> int {
                 // "If a non-negative fourth parameter is provided [...] then that parameter must be the byte offset where the NUL terminator would occur assuming the string were NUL terminated."
                 // "If the third parameter to sqlite3_bind_text() or [...] is a NULL pointer then the fourth parameter is ignored and the end result is the same as sqlite3_bind_null()."
@@ -139,17 +128,6 @@ bool SqliteConnWrapper::bind(PreparedSqliteStmt &stmt, const std::list<std::pair
                     return sqlite3_bind_text64(p_stmt, parameter_idx, zData, qstr.length() * sizeof(QChar), SQLITE_STATIC, SQLITE_UTF16);
                 }
             },
-            // [p_stmt, parameter_idx, copy](const std::vector<uint8_t> &vec) -> int {
-            //     // "If the third parameter to [...] or sqlite3_bind_blob() is a NULL pointer then the fourth parameter is ignored and the end result is the same as sqlite3_bind_null()."
-            //     if(vec.empty()) {
-            //         return sqlite3_bind_zeroblob(p_stmt, parameter_idx, 0);
-            //     }
-            //     if(copy) {
-            //         return sqlite3_bind_blob64(p_stmt, parameter_idx, vec.data(), vec.size(), SQLITE_TRANSIENT);
-            //     } else {
-            //         return sqlite3_bind_blob64(p_stmt, parameter_idx, vec.data(), vec.size(), SQLITE_STATIC);
-            //     }
-            // },
             [p_stmt, parameter_idx, copy](QByteArrayView vec) -> int {
                 // "If the third parameter to [...] or sqlite3_bind_blob() is a NULL pointer then the fourth parameter is ignored and the end result is the same as sqlite3_bind_null()."
                 if(vec.isEmpty()) {
@@ -160,6 +138,13 @@ bool SqliteConnWrapper::bind(PreparedSqliteStmt &stmt, const std::list<std::pair
                 } else {
                     return sqlite3_bind_blob64(p_stmt, parameter_idx, vec.data(), vec.size(), SQLITE_STATIC);
                 }
+            },
+            [p_stmt, parameter_idx](std::reference_wrapper<const nlohmann::json> json) -> int {
+                std::string json_str = json.get().dump();
+                // "If a non-negative fourth parameter is provided [...] then that parameter must be the byte offset where the NUL terminator would occur assuming the string were NUL terminated."
+                // C++ std::strings are guaranteed to be backed by a buffer that at least contains a \0 terminator so zData will never be nullptr here
+                const char * zData = json_str.c_str();
+                return sqlite3_bind_text64(p_stmt, parameter_idx, zData, json_str.length(), SQLITE_TRANSIENT, SQLITE_UTF8);
             },
         }, val);
         if(result != SQLITE_OK) {
@@ -307,4 +292,9 @@ QString SqliteConnWrapper::column_qstring(sqlite3_stmt *stmt, int col) {
 QByteArray SqliteConnWrapper::column_qbytearray(sqlite3_stmt *stmt, int col) {
     const char *p_bytes = static_cast<const char *>(sqlite3_column_blob(stmt, col));
     return QByteArray(p_bytes, sqlite3_column_bytes(stmt, col));
+}
+
+nlohmann::json SqliteConnWrapper::column_json(sqlite3_stmt *stmt, int col) {
+    const char *p_text = reinterpret_cast<const char *>(sqlite3_column_text(stmt, col));
+    return nlohmann::json::parse(std::string_view(p_text, sqlite3_column_bytes(stmt, col)), nullptr, false);
 }
