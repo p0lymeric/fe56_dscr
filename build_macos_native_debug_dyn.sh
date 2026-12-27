@@ -3,7 +3,6 @@
 # This file builds a debug distribution of C13, that dynamically links Qt, and includes debug assertions.
 
 # Currently it will generate a working executable using a distribution of Qt installed via homebrew (brew install qt)
-# but app bundle generation appears to be broken
 
 set -eu
 
@@ -25,5 +24,5 @@ popd
 
 pushd target/macOS-AppleClang-Native-Debug-Dyn/build
 cmake --build . --parallel
-# cmake --install . --prefix ../install
+cmake --install . --prefix ../install
 popd

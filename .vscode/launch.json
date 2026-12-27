@@ -22,9 +22,9 @@
             "args": [],
             "cwd": "${workspaceFolder}/target/Windows-MSVC-x64-Debug-MD/install/bin",
             "osx": {
-                "program": "${workspaceFolder}/target/macOS-AppleClang-Native-Debug-Dyn/build/c13.app/Contents/MacOS/c13",
+                "program": "${workspaceFolder}/target/macOS-AppleClang-Native-Debug-Dyn/install/c13.app/Contents/MacOS/c13",
                 "args": [],
-                "cwd": "${workspaceFolder}/target/macOS-AppleClang-Native-Debug-Dyn/build/c13.app/Contents/MacOS"
+                "cwd": "${workspaceFolder}/target/macOS-AppleClang-Native-Debug-Dyn/install/c13.app/Contents/MacOS"
             }
         }
     ]
