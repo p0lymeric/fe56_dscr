@@ -101,6 +101,6 @@ qt_generate_deploy_app_script(
     OUTPUT_SCRIPT deploy_script
     NO_UNSUPPORTED_PLATFORM_ERROR
 )
-if(NOT APPLE)
+if(WIN32)
     install(SCRIPT ${deploy_script})
 endif()

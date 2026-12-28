@@ -567,7 +567,7 @@ void MainWindow::onMessageEditorTextChanged() {
         case Token:
             fmt.setUnderlineStyle(QTextCharFormat::SingleUnderline);
             fmt.setUnderlineColor(parity ? QColor(0x00, 0x00, 0xff) : QColor(0xff, 0x00, 0xff));
-            fmt.setProperty(UserTextFormatProperty::SignalIdqint64, trace.kind.token.id);
+            fmt.setProperty(UserTextFormatProperty::SignalIdqint64, static_cast<qint64>(trace.kind.token.id));
             parity ^= true;
             signalVizText += QString("|%1").arg(trace.kind.token.id);
             quickCompilerText += this->core->dictionary.translateSimple(trace.kind.token.id) + " ";

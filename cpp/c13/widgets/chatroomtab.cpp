@@ -344,7 +344,7 @@ void ChatroomTab::pushToChatBrowser(const DscrTransmissionDbLinked &trns) {
     QSpan<const qint64> symbols = QSpan<const qint64>(trns.msg.symbols).subspan(trimLeadingEncKey ? 2 : 0);
     // TODO make configurable
     Fe56DesymbolizerConfig config = { true };
-    Fe56RDesymbolized desym = fe56_reformatter_desymbolize(&config, this->dictionary->fe56Dictionary, symbols.data(), symbols.size());
+    Fe56RDesymbolized desym = fe56_reformatter_desymbolize(&config, this->dictionary->fe56Dictionary, reinterpret_cast<const int64_t *>(symbols.data()), symbols.size());
     QByteArrayView desymUtf8(desym.text.ptr, desym.text.size);
     for(uintptr_t i = 0; i < desym.traces.size; i++) {
         Fe56DesymbolizerTrace *trace = &desym.traces.ptr[i];
