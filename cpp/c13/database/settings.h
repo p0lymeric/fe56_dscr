@@ -21,6 +21,7 @@ public:
     nlohmann::json getJson(const QString &key, const nlohmann::json &default_);
 
     bool upsert(const QString &key, const SqliteConnWrapper::SqliteBindingDT &val);
+    std::optional<bool> upsertOnAffinityMismatch(const QString &key, const SqliteConnWrapper::SqliteBindingDT &val);
 
     std::optional<bool> testAndUpdateMetaFlag(const QString &key, qint64 revision);
 
@@ -31,6 +32,7 @@ private:
 
     PreparedSqliteStmt prepGetSetting;
     PreparedSqliteStmt prepUpsertSetting;
+    PreparedSqliteStmt prepUpsertSettingOnAffinityMismatch;
 
     PreparedSqliteStmt prepTestAndUpdateMetaFlag;
 };

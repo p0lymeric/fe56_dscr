@@ -26,7 +26,8 @@
 MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
-    core(core)
+    core(core),
+    serverConnectDialog(this)
 {
     this->ui->setupUi(this);
 
@@ -162,9 +163,19 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
         menu->popup(this->ui->messageEditor->mapToGlobal(pos));
     });
 
-    this->core->dscrClient.register_(this->core->settings.getInt64("dscrClient.callsign", 01445), false);
-    this->core->dscrClient.open(QUrl(this->core->settings.getQString("dscrClient.url", "wss://dscr-relay.dixonary.co.uk")), true);
+    // this->serverConnectDialog.setAttribute(Qt::WA_StyledBackground);
+    this->serverConnectDialog.setWindowFlag(Qt::Dialog);
+    QObject::connect(this->ui->connectionPill, &QPushButton::clicked, this, [this](bool) {
+        this->serverConnectDialog.adjustSize();
+        this->serverConnectDialog.raise();
+        this->serverConnectDialog.show();
+    });
+
     // this->core->dscrClient.open(QUrl("ws://127.0.0.1:3101"), true);
+    if(this->core->settings.getInt64("dscrClient.autoConnectOnStartup", 1)) {
+        this->core->dscrClient.open(QUrl(this->core->settings.getQString("dscrClient.url", "wss://dscr-relay.dixonary.co.uk")), true);
+    }
+    this->core->dscrClient.register_(this->core->settings.getInt64("dscrClient.callsign", 01445), false);
 }
 
 MainWindow::~MainWindow() {

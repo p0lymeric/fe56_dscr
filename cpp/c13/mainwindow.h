@@ -6,6 +6,7 @@
 #include "protocol/dscrtypes.h"
 #include "widgets/glorpviewer.h"
 #include "widgets/mamusicplayer.h"
+#include "widgets/serverconnectdialog.h"
 
 #include <QLabel>
 #include <QMainWindow>
@@ -48,6 +49,7 @@ private:
     GlOrPViewer instantGlorp;
     MaMusicPlayer myMusicPlayer{32};
     MaMusicPlayer leitmotifPlayer{32};
+    ServerConnectDialog serverConnectDialog;
     // TODO loose message editor state
     QVector<qint64> signalsToSend;
     bool signalsToSendValid = false;

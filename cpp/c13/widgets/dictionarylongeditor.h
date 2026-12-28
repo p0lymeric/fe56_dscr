@@ -22,11 +22,9 @@ public:
     void revert();
     void clear();
 
-signals:
-    // void revertButtonClicked();
-    void saveButtonClicked(qint64 origSignal, const Definition &def);
-
 private slots:
+    void onArchiveButtonClicked(bool checked = false);
+    void onDeleteButtonClicked(bool checked = false);
     void onRevertButtonClicked(bool checked = false);
     void onSaveButtonClicked(bool checked = false);
     void onDictionaryRelinked(qint64 signal, qint64 signalTo);
@@ -35,4 +33,6 @@ private slots:
 private:
     Ui::DictionaryLongEditor *ui;
     std::optional<Definition> def;
+
+    Dictionary *dictionary = nullptr;
 };

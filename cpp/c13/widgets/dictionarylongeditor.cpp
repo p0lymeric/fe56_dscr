@@ -6,28 +6,17 @@ DictionaryLongEditor::DictionaryLongEditor(QWidget *parent)
     , ui(new Ui::DictionaryLongEditor)
 {
     ui->setupUi(this);
+    QObject::connect(this->ui->archiveButton, &QAbstractButton::clicked, this, &DictionaryLongEditor::onArchiveButtonClicked);
+    QObject::connect(this->ui->deleteButton, &QAbstractButton::clicked, this, &DictionaryLongEditor::onDeleteButtonClicked);
     QObject::connect(this->ui->saveButton, &QAbstractButton::clicked, this, &DictionaryLongEditor::onSaveButtonClicked);
     QObject::connect(this->ui->revertButton, &QAbstractButton::clicked, this, &DictionaryLongEditor::onRevertButtonClicked);
 }
 
 void DictionaryLongEditor::init(Dictionary *pDictionary) {
-    QObject::connect(pDictionary, &Dictionary::relinked, this, &DictionaryLongEditor::onDictionaryRelinked);
-    QObject::connect(pDictionary, &Dictionary::renamed, this, &DictionaryLongEditor::onDictionaryRenamed);
+    this->dictionary = pDictionary;
 
-    QObject::connect(this, &DictionaryLongEditor::saveButtonClicked, this, [this, pDictionary](qint64 origSignal, const Definition &def) {
-        pDictionary->reannotate(origSignal, false, def.desc, static_cast<int>(def.formatBefore), static_cast<int>(def.formatAfter), def.breakOnDouble);
-        if(def.word != "") {
-            pDictionary->rename(origSignal, def.word);
-        }
-        if(origSignal != def.signal) {
-            pDictionary->relink(origSignal, def.signal);
-        }
-        // FIXME selectively reload via signal like above
-        // currently Dictionary will write back new ID and signal but not formatting attributes or description
-        if(auto defNew = pDictionary->getDefinition(def.signal); defNew.has_value()) {
-            this->load(*defNew);
-        }
-    });
+    QObject::connect(this->dictionary, &Dictionary::relinked, this, &DictionaryLongEditor::onDictionaryRelinked);
+    QObject::connect(this->dictionary, &Dictionary::renamed, this, &DictionaryLongEditor::onDictionaryRenamed);
 }
 
 void DictionaryLongEditor::load(const Definition &rDef) {
@@ -88,9 +77,23 @@ void DictionaryLongEditor::clear() {
     this->def = std::nullopt;
 }
 
+void DictionaryLongEditor::onArchiveButtonClicked(bool /*checked*/) {
+    if(this->def.has_value()) {
+        // this->dictionary->reannotate(this->def->signal, true, this->def->desc, static_cast<int>(this->def->formatBefore), static_cast<int>(this->def->formatAfter), this->def->breakOnDouble);
+    }
+}
+
+void DictionaryLongEditor::onDeleteButtonClicked(bool /*checked*/) {
+    if(this->def.has_value()) {
+        // this->dictionary->remove(def->signal);
+        // this->clear();
+    }
+}
+
 void DictionaryLongEditor::onRevertButtonClicked(bool /*checked*/) {
     this->revert();
 }
+
 void DictionaryLongEditor::onSaveButtonClicked(bool /*checked*/) {
     if(this->def.has_value()) {
         bool ok = false;
@@ -115,7 +118,19 @@ void DictionaryLongEditor::onSaveButtonClicked(bool /*checked*/) {
             this->ui->wordEdit->text()
         };
         if(ok) {
-            emit this->saveButtonClicked(this->def->signal, newDef);
+            qint64 origSignal = this->def->signal;
+            this->dictionary->reannotate(origSignal, false, newDef.desc, static_cast<int>(newDef.formatBefore), static_cast<int>(newDef.formatAfter), newDef.breakOnDouble);
+            if(newDef.word != "") {
+                this->dictionary->rename(origSignal, newDef.word);
+            }
+            if(origSignal != newDef.signal) {
+                this->dictionary->relink(origSignal, newDef.signal);
+            }
+            // FIXME selectively reload via signal like above
+            // currently Dictionary will write back new ID and signal but not formatting attributes or description
+            if(auto postUpdateDef = this->dictionary->getDefinition(newDef.signal); postUpdateDef.has_value()) {
+                this->load(*postUpdateDef);
+            }
         }
     }
 }

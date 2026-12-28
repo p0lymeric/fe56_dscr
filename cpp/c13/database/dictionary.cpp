@@ -486,6 +486,10 @@ bool Dictionary::remove(qint64 signal) {
         this->timeSinceLastEdit.invalidate();
     }
 
+    // Fe56
+    // FIXME should emit separate signal for retranslation
+    fe56_dictionary_remove(this->fe56Dictionary, signal);
+
     // Flat
     // Exchange with the last entry to avoid shuffling an entire vector
     qsizetype flatIdx = *it;
@@ -498,9 +502,6 @@ bool Dictionary::remove(qint64 signal) {
     this->signalToEntriesFlat.remove(signal);
     this->entriesFlat.pop_back();
     emit this->endRemoveRows();
-
-    // Fe56
-    fe56_dictionary_remove(this->fe56Dictionary, signal);
 
     return true;
 }

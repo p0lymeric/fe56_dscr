@@ -1,5 +1,7 @@
 #include "maincore.h"
 
+#include <QRandomGenerator>
+
 MainCore::MainCore(QObject *parent) : QObject{parent} {
     QObject::connect(&this->dscrClient, &DscrClient::connected, &this->wsMessageLog, &WsMessageLog::onDscrClientConnected);
     QObject::connect(&this->dscrClient, &DscrClient::textMessageSent, &this->wsMessageLog, &WsMessageLog::onDscrClientTextMessageSent);
@@ -22,6 +24,13 @@ bool MainCore::open(const QString &dbDirPath, const QString &mainDbFileName, con
         return false;
     }
 
+    // Initialize or repair default settings
+    this->settings.upsertOnAffinityMismatch("dscrClient.callsign", QRandomGenerator::global()->bounded(0, 07777 + 1));
+    this->settings.upsertOnAffinityMismatch("dscrClient.url", QString("wss://dscr-relay.dixonary.co.uk"));
+    this->settings.upsertOnAffinityMismatch("dscrClient.autoConnectOnStartup", 1);
+    this->settings.upsertOnAffinityMismatch("dictionary.beforeUserDefaultMode", static_cast<qint64>(Spacing::Space));
+    this->settings.upsertOnAffinityMismatch("dictionary.afterUserDefaultMode", static_cast<qint64>(Spacing::Newline));
+
     if(!this->dictionary.init(&this->database, &this->settings)) {
         return false;
     }
@@ -33,12 +42,6 @@ bool MainCore::open(const QString &dbDirPath, const QString &mainDbFileName, con
     if(!this->transmissionProcessor.init(&this->database, &this->settings)) {
         return false;
     }
-
-    // BEGIN dscrClient compartment
-    // FIXME "insertIfNotExistsOrTypeMalformed"
-    // this->settings.upsert("dscrClient.callsign", 01444);
-    // this->settings.upsert("dscrClient.url", "wss://dscr-relay.dixonary.co.uk");
-    // END dscrClient compartment
 
     // for(int i = 1; i <= 4; i++) {
     //     this->dictionary.importJsonDictionary(QString("C:\\Games\\TMDSDecomp\\save\\DICTIONARY-0 - backup%1.save").arg(i));

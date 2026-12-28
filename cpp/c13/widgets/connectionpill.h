@@ -1,12 +1,12 @@
 #pragma once
 
-#include <QWidget>
+#include <QPushButton>
 
 namespace Ui {
 class ConnectionPill;
 }
 
-class ConnectionPill : public QWidget {
+class ConnectionPill : public QPushButton {
     Q_OBJECT
 
 public:

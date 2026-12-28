@@ -25,6 +25,18 @@ bool Settings::init(Database *pDb) {
         return false;
     }
 
+    if(this->prepUpsertSettingOnAffinityMismatch = conn.prepare(R"(
+        INSERT INTO user_settings(key, val)
+        VALUES(:key, :val)
+        ON CONFLICT(key)
+        DO UPDATE
+            SET val=:val
+            WHERE typeof(user_settings.val) != typeof(:val)
+        RETURNING key
+    )"); this->prepUpsertSettingOnAffinityMismatch == nullptr) {
+        return false;
+    }
+
     if(this->prepTestAndUpdateMetaFlag = conn.prepare(R"(
         INSERT INTO meta_completion_flags(key, revision)
         VALUES(:key, :revision)
@@ -87,6 +99,20 @@ bool Settings::upsert(const QString &key, const SqliteConnWrapper::SqliteBinding
         { ":key", key },
         { ":val", val },
     });
+}
+
+std::optional<bool> Settings::upsertOnAffinityMismatch(const QString &key, const SqliteConnWrapper::SqliteBindingDT &val) {
+    bool inserted = false;
+    if(!this->db->getConn().exec(this->prepUpsertSettingOnAffinityMismatch, {
+        { ":key", key },
+        { ":val", val },
+    }, [&inserted](sqlite3_stmt *) -> bool {
+        inserted = true;
+        return false;
+    })) {
+        return std::nullopt;
+    }
+    return inserted;
 }
 
 std::optional<bool> Settings::testAndUpdateMetaFlag(const QString &key, qint64 revision) {

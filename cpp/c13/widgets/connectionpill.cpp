@@ -2,7 +2,7 @@
 #include "ui_connectionpill.h"
 
 ConnectionPill::ConnectionPill(QWidget *parent)
-    : QWidget(parent)
+    : QPushButton(parent)
     , ui(new Ui::ConnectionPill)
 {
     ui->setupUi(this);
