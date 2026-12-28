@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 
+#include <optional>
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -60,9 +61,19 @@ int main(int argc, char *argv[]) {
     clp.addVersionOption();
     // QCommandLineOption langOption("lang", "Set the startup <locale> of the application.", "locale");
     QCommandLineOption dataOption("data", "Store application data, including dictionary and messages in <dir>.", "dir");
+    QCommandLineOption quitOption("quit", "Quit the application before connecting to the network or opening the main window.");
+    QCommandLineOption importDictionaryOption("dictionary-import", "Import a DICTIONARY-1.save-formatted file from <path>.", "path");
+    QCommandLineOption exportDictionaryOption("dictionary-export", "Export a DICTIONARY-1.save-formatted file to <path>.", "path");
+    QCommandLineOption callsignOption("set-callsign", "Set the <callsign> number to use, in base 8 digits.", "callsign");
+    QCommandLineOption serverOption("set-url", "Set the <url> of the relay server.", "url");
     clp.addOptions({
         // langOption,
         dataOption,
+        quitOption,
+        importDictionaryOption,
+        exportDictionaryOption,
+        callsignOption,
+        serverOption,
     });
 
     clp.process(a);
@@ -154,11 +165,24 @@ int main(int argc, char *argv[]) {
 
     // Initialize the core
     MainCore c;
-    if(!c.open(appDataRoot.path(), "c13.sqlite3", "c13-messages.sqlite3")) {
+    MainCore::LaunchOptions launchOptions {
+        appDataRoot.path(),
+        "c13.sqlite3",
+        "c13-messages.sqlite3",
+        clp.isSet(importDictionaryOption) ? std::make_optional(clp.value(importDictionaryOption)) : std::nullopt,
+        clp.isSet(exportDictionaryOption) ? std::make_optional(clp.value(exportDictionaryOption)) : std::nullopt,
+        clp.isSet(callsignOption) ? std::make_optional(QString(clp.value(callsignOption)).toLongLong(nullptr, 8)) : std::nullopt,
+        clp.isSet(serverOption) ? std::make_optional(clp.value(serverOption)) : std::nullopt,
+    };
+    if(!c.open(launchOptions)) {
         // TODO give more context around the error (newer schema, error preparing statements, etc.)
         qCritical() << "Could not load or create C13's database.";
         QMessageBox::critical(nullptr, "C13", "Could not load or create C13's database.");
         return 1;
+    }
+
+    if(clp.isSet(quitOption)) {
+        return 0;
     }
 
     // Set global OpenGL parameters

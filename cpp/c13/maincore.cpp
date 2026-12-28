@@ -1,6 +1,7 @@
 #include "maincore.h"
 
 #include <QRandomGenerator>
+#include <QUrl>
 
 MainCore::MainCore(QObject *parent) : QObject{parent} {
     QObject::connect(&this->dscrClient, &DscrClient::connected, &this->wsMessageLog, &WsMessageLog::onDscrClientConnected);
@@ -15,8 +16,8 @@ MainCore::MainCore(QObject *parent) : QObject{parent} {
 MainCore::~MainCore() {
 }
 
-bool MainCore::open(const QString &dbDirPath, const QString &mainDbFileName, const QString &messagesDbFileName) {
-    if(this->database.open(dbDirPath, mainDbFileName, messagesDbFileName) != DbOpenResult::Success) {
+bool MainCore::open(const MainCore::LaunchOptions &launchOptions) {
+    if(this->database.open(launchOptions.dbDirPath, launchOptions.mainDbFileName, launchOptions.messagesDbFileName) != DbOpenResult::Success) {
         return false;
     }
 
@@ -25,8 +26,16 @@ bool MainCore::open(const QString &dbDirPath, const QString &mainDbFileName, con
     }
 
     // Initialize or repair default settings
-    this->settings.upsertOnAffinityMismatch("dscrClient.callsign", QRandomGenerator::global()->bounded(0, 07777 + 1));
-    this->settings.upsertOnAffinityMismatch("dscrClient.url", QString("wss://dscr-relay.dixonary.co.uk"));
+    if(launchOptions.callsign.has_value() && launchOptions.callsign >= 0 && launchOptions.callsign <= 07777) {
+        this->settings.upsert("dscrClient.callsign", *launchOptions.callsign);
+    } else {
+        this->settings.upsertOnAffinityMismatch("dscrClient.callsign", QRandomGenerator::global()->bounded(0, 07777 + 1));
+    }
+    if(launchOptions.url.has_value() && QUrl(*launchOptions.url).isValid()) {
+        this->settings.upsert("dscrClient.url", *launchOptions.url);
+    } else {
+        this->settings.upsertOnAffinityMismatch("dscrClient.url", QString("wss://dscr-relay.dixonary.co.uk"));
+    }
     this->settings.upsertOnAffinityMismatch("dscrClient.autoConnectOnStartup", 1);
     this->settings.upsertOnAffinityMismatch("dictionary.beforeUserDefaultMode", static_cast<qint64>(Spacing::Space));
     this->settings.upsertOnAffinityMismatch("dictionary.afterUserDefaultMode", static_cast<qint64>(Spacing::Newline));
@@ -41,6 +50,14 @@ bool MainCore::open(const QString &dbDirPath, const QString &mainDbFileName, con
 
     if(!this->transmissionProcessor.init(&this->database, &this->settings)) {
         return false;
+    }
+
+    if(launchOptions.dictionaryImportPath.has_value()) {
+        this->dictionary.importJsonDictionary(*launchOptions.dictionaryImportPath);
+    }
+
+    if(launchOptions.dictionaryExportPath.has_value()) {
+        this->dictionary.exportJsonDictionary(*launchOptions.dictionaryExportPath);
     }
 
     // for(int i = 1; i <= 4; i++) {
