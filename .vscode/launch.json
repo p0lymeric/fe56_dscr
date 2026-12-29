@@ -25,6 +25,11 @@
                 "program": "${workspaceFolder}/target/macOS-AppleClang-Native-Debug-Dyn/install/c13.app/Contents/MacOS/c13",
                 "args": [],
                 "cwd": "${workspaceFolder}/target/macOS-AppleClang-Native-Debug-Dyn/install/c13.app/Contents/MacOS"
+            },
+            "linux": {
+                "program": "${workspaceFolder}/target/Linux-GCC-Native-Debug-Dyn/install/bin/c13",
+                "args": [],
+                "cwd": "${workspaceFolder}/target/Linux-GCC-Native-Debug-Dyn/install/bin"
             }
         }
     ]

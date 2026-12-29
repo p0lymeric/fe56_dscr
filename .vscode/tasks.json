@@ -14,6 +14,10 @@
                 "command": "${workspaceFolder}/build_macos_native_debug_dyn.sh",
                 "problemMatcher": ["$rustc", "$gcc"]
             },
+            "linux": {
+                "command": "${workspaceFolder}/build_linux_native_debug_dyn.sh",
+                "problemMatcher": ["$rustc", "$gcc"]
+            },
             "group": {
                 "kind": "build",
                 "isDefault": true
