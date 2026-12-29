@@ -742,7 +742,7 @@ static bool consumeShape(QSpan<const qint64> symbols, qsizetype &cur, DscrSpecia
 
 std::optional<DscrSpecialPlot> DscrSpecialPlot::fromSymbols(QSpan<const qint64> symbols, bool endMustTerminate, qsizetype *endWritebackNullable) {
     // Highly tolerant grammar to match some other client behaviours
-    // PLOT := Plot Begin (SHAPE Sep?)* (End | <EOM>)
+    // PLOT := Plot Begin (SHAPE Sep?)* End?
     // SHAPE := ORB | SEG | RECTPRISM | CUBE
     // ORB := OrbSym SREAL? Sep SREAL? Sep SREAL? Sep UREAL? Sep UINT?
     // SEG := SegSym SREAL? Sep SREAL? Sep SREAL? Sep SREAL? Sep SREAL? Sep SREAL? Sep UINT?
@@ -780,7 +780,7 @@ std::optional<DscrSpecialPlot> DscrSpecialPlot::fromSymbols(QSpan<const qint64> 
     // |-49|-100|-403|-3|-50|-100|-418|-3|-51|-100|-419|-2|-2|-53|-14|-52|0|-3|0|-3|0|-3|1|-3|65|-3|-52|0|-3|0|-3|2|-3|1|-3|66|-3|-52|0|-3|0|-3|4|-3|1|-3|67|-3|-52|0|-3|0|-3|6|-3|1|-3|68|-3|-52|0|-3|2|-3|0|-3|1|-3|69|-3|-52|0|-3|2|-3|2|-3|1|-3|70|-3|-52|0|-3|2|-3|4|-3|1|-3|71|-3|-52|0|-3|2|-3|6|-3|1|-3|72|-3|-52|0|-3|4|-3|0|-3|1|-3|73|-3|-52|0|-3|4|-3|2|-3|1|-3|74|-3|-52|0|-3|4|-3|4|-3|1|-3|75|-3|-52|0|-3|4|-3|6|-3|1|-3|76|-3|-52|0|-3|6|-3|0|-3|1|-3|77|-3|-52|0|-3|6|-3|2|-3|1|-3|78|-3|-52|0|-3|6|-3|4|-3|1|-3|79|-3|-52|0|-3|6|-3|6|-3|1|-3|80|-3|-52|2|-3|0|-3|0|-3|1|-3|81|-3|-52|2|-3|0|-3|2|-3|1|-3|82|-3|-52|2|-3|0|-3|4|-3|1|-3|83|-3|-52|2|-3|0|-3|6|-3|1|-3|84|-3|-52|2|-3|2|-3|0|-3|1|-3|85|-3|-52|2|-3|2|-3|2|-3|1|-3|86|-3|-52|2|-3|2|-3|4|-3|1|-3|87|-3|-52|2|-3|2|-3|6|-3|1|-3|88|-3|-52|2|-3|4|-3|0|-3|1|-3|89|-3|-52|2|-3|4|-3|2|-3|1|-3|90|-3|-52|2|-3|4|-3|4|-3|1|-3|91|-3|-52|2|-3|4|-3|6|-3|1|-3|92|-3|-52|2|-3|6|-3|0|-3|1|-3|93|-3|-52|2|-3|6|-3|2|-3|1|-3|94|-3|-52|2|-3|6|-3|4|-3|1|-3|95|-3|-52|2|-3|6|-3|6|-3|1|-3|96|-3|-52|4|-3|0|-3|0|-3|1|-3|97|-3|-52|4|-3|0|-3|2|-3|1|-3|98|-3|-52|4|-3|0|-3|4|-3|1|-3|99|-3|-52|4|-3|0|-3|6|-3|1|-3|100|-3|-52|4|-3|2|-3|0|-3|1|-3|101|-3|-52|4|-3|2|-3|2|-3|1|-3|102|-3|-52|4|-3|2|-3|4|-3|1|-3|103|-3|-52|4|-3|2|-3|6|-3|1|-3|104|-3|-52|4|-3|4|-3|0|-3|1|-3|105|-3|-52|4|-3|4|-3|2|-3|1|-3|106|-3|-52|4|-3|4|-3|4|-3|1|-3|107|-3|-52|4|-3|4|-3|6|-3|1|-3|108|-3|-52|4|-3|6|-3|0|-3|1|-3|109|-3|-52|4|-3|6|-3|2|-3|1|-3|110|-3|-52|4|-3|6|-3|4|-3|1|-3|111|-3|-52|4|-3|6|-3|6|-3|1|-3|112|-3|-52|6|-3|0|-3|0|-3|1|-3|113|-3|-52|6|-3|0|-3|2|-3|1|-3|114|-3|-52|6|-3|0|-3|4|-3|1|-3|115|-3|-52|6|-3|0|-3|6|-3|1|-3|116|-3|-52|6|-3|2|-3|0|-3|1|-3|117|-3|-52|6|-3|2|-3|2|-3|1|-3|118|-3|-52|6|-3|2|-3|4|-3|1|-3|119|-3|-52|6|-3|2|-3|6|-3|1|-3|120|-3|-52|6|-3|4|-3|0|-3|1|-3|121|-3|-52|6|-3|4|-3|2|-3|1|-3|122|-3|-52|6|-3|4|-3|4|-3|1|-3|123|-3|-52|6|-3|4|-3|6|-3|1|-3|124|-3|-52|6|-3|6|-3|0|-3|1|-3|125|-3|-52|6|-3|6|-3|2|-3|1|-3|126|-3|-52|6|-3|6|-3|4|-3|1|-3|127|-3|-52|6|-3|6|-3|6|-3|1|-3|128|-15
     // |-53|-14|-524000|0|-3|0|-3|0|-3|1|-10|5|-3|64|-3|-157442|0|-3|0|-3|0|-3|1|-3|1|-3|3|-3|50|-3|-157442|0|-3|0|-3|0|-3|1|-3|3|-3|1|-3|50|-3|-157442|0|-3|0|-3|0|-3|3|-3|1|-3|1|-3|50|-3|-326|-1|1|-3|-1|1|-3|-1|1|-3|-1|1|-3|-1|1|-3|1|-3|0|-3|-326|-1|1|-3|-1|1|-3|-1|1|-3|-1|1|-3|1|-3|-1|1|-3|3|-3|-326|-1|1|-3|-1|1|-3|-1|1|-3|1|-3|-1|1|-3|-1|1|-3|6|-3|-326|1|-3|1|-3|1|-3|1|-3|1|-3|-1|1|-3|9|-3|-326|1|-3|1|-3|1|-3|1|-3|-1|1|-3|1|-3|12|-3|-326|1|-3|1|-3|1|-3|-1|1|-3|1|-3|1|-3|15|-3|-326|-1|1|-3|-1|1|-3|1|-3|-1|1|-3|1|-3|1|-3|17|-3|-326|-1|1|-3|-1|1|-3|1|-3|1|-3|-1|1|-3|1|-3|19|-3|-326|1|-3|-1|1|-3|1|-3|1|-3|-1|1|-3|-1|1|-3|21|-3|-326|1|-3|-1|1|-3|-1|1|-3|1|-3|1|-3|-1|1|-3|23|-3|-326|1|-3|1|-3|-1|1|-3|-1|1|-3|1|-3|-1|1|-3|25|-3|-326|-1|1|-3|1|-3|-1|1|-3|-1|1|-3|1|-3|1|-3|27|-15
 
-    if(symbols.size() < 3) {
+    if(symbols.size() < 2) {
         return std::nullopt;
     }
     if(symbols[0] != DscrSpecialPlot::Symbol::Plot || symbols[1] != DscrSpecialPlot::Symbol::Begin) {
@@ -788,29 +788,37 @@ std::optional<DscrSpecialPlot> DscrSpecialPlot::fromSymbols(QSpan<const qint64> 
     }
     DscrSpecialPlot plot;
     qsizetype cur = 2;
-    if(consumeShape(symbols, cur, plot)) {
-        while(cur < symbols.size()) {
-            if(symbols[cur] == DscrSpecialPlot::Symbol::Sep) {
-                cur++;
-            }
-            if(cur < symbols.size() && symbols[cur] == DscrSpecialPlot::Symbol::End) {
-                // allow trailing Sep (C/Python-like semantics)
-                break;
-            }
-            if(!consumeShape(symbols, cur, plot)) {
-                return std::nullopt;
-            }
+    while(consumeShape(symbols, cur, plot)) {
+        // allow elided or trailing Sep
+        consumeSep(symbols, cur);
+    }
+
+    // A plot that ends where an End is normally expected is valid according to the game
+    // We greedily consume an End if it is present in the symbol stream
+    if(cur >= symbols.size()) {
+        if(endWritebackNullable != nullptr) {
+            *endWritebackNullable = cur;
         }
+        return plot;
+        // Comment above and uncomment below to require End
+        // return std::nullopt;
     }
-    // TODO a plot that ends where an End is normally expected is valid according to the game
-    bool endCondition = endMustTerminate ? cur != symbols.size() - 1 : cur >= symbols.size();
-    if(endCondition || symbols[cur] != DscrSpecialPlot::Symbol::End) {
-        return std::nullopt;
+
+    if(symbols[cur] == DscrSpecialPlot::Symbol::End) {
+        cur++;
+    } else {
+        // Uncomment to require End
+        // return std::nullopt;
     }
-    if(endWritebackNullable != nullptr) {
-        *endWritebackNullable = cur + 1;
+
+    if(!endMustTerminate || cur >= symbols.size()) {
+        if(endWritebackNullable != nullptr) {
+            *endWritebackNullable = cur;
+        }
+        return plot;
     }
-    return plot;
+
+    return std::nullopt;
 }
 
 QVector<DscrSpecialSequence> DscrSpecialSequence::findAll(QSpan<const qint64> symbols) {
