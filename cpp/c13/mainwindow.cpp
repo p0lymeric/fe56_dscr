@@ -87,6 +87,7 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
         ChatroomTab *room = qobject_cast<ChatroomTab *>(this->ui->tabWidget->currentWidget());
         this->setWindowTitle(room != nullptr ? room->getTabNameQMainWindowEscaped() : "");
     });
+    this->onMessageEditorTextChanged();
 
     QObject::connect(this->ui->dictionaryTable->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this](const QModelIndex &current, const QModelIndex &/*previous*/) {
         if(current.row() != -1) {
@@ -202,6 +203,10 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                     QString toolTip = cmuData->sharedData->trns.time.toString("yyyy-MM-dd HH:mm:ss t");
                     toolTip.append("\n#");
                     toolTip.append(QString::number(cmuData->sharedData->trns.msgId));
+                    toolTip.append("\n");
+                    toolTip.append(QString::number(cmuData->sharedData->trns.msg.symbols.size()));
+                    // TODO plural
+                    toolTip.append(" signals");
                     this->instantMouseoverToolTip.setText(toolTip);
                     this->instantMouseoverToolTip.adjustSize();
                     this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
@@ -536,6 +541,10 @@ void MainWindow::onMessageEditorTextChanged() {
             this->messageEditorAttachments
         }
     });
+    cur.insertBlock();
+    // TODO count implicit encryption key
+    cur.insertText(QString("%1 ").arg(this->signalsToSend.size()));
+    cur.insertText(this->core->dictionary.translateSimple({ -42, -23 }).replace('\n', QChar::LineSeparator)); // SYMBOL COUNT
     QTextBlockFormat messageBlockFormat;
     for(qsizetype i = 0; i < this->messageEditorAttachments.size(); i++) {
         if(std::holds_alternative<DscrSpecialPlot>(this->messageEditorAttachments[i].attachment)) {
