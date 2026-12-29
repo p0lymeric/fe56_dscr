@@ -1,5 +1,7 @@
 #include <cmath>
+#include <charconv>
 #include <optional>
+#include <string>
 #include "protocol/dscrtypes.h"
 
 QString DscrMessage::encodeWsMessage() {
@@ -157,32 +159,34 @@ std::optional<DscrSpecialEncrypted> DscrSpecialEncrypted::find(QSpan<const qint6
     return std::nullopt;
 }
 
-static float asDecimalFraction(qint64 nonNegativeInt, qint64 leadingZeroes) {
-    float scaleFactor = 1.0f;
-    while(scaleFactor <= float(nonNegativeInt)) {
-        scaleFactor *= 10.0f;
-    }
-    scaleFactor *= std::pow(10.0f, leadingZeroes);
-    return float(nonNegativeInt) / scaleFactor;
-}
-
-static std::optional<float> consumeFraction(QSpan<const qint64> symbols, qsizetype &cur) {
+static std::string consumeNonNegativeString(QSpan<const qint64> symbols, qsizetype &cur) {
     qsizetype cur2 = cur;
 
-    int leadingZeroes = 0;
-    while(cur2 < symbols.size() && symbols[cur2] == 0) {
-        leadingZeroes++;
+    std::string numberString;
+
+    while(cur2 < symbols.size() && symbols[cur2] >= 0) {
+        numberString += std::to_string(symbols[cur2]);
         cur2++;
     }
 
-    if(cur2 < symbols.size() && symbols[cur2] > 0) {
-        cur = cur2 + 1;
-        return asDecimalFraction(symbols[cur2], leadingZeroes);
-    } else if(leadingZeroes > 0) {
-        cur = cur2;
-        return 0.0f;
+    cur = cur2;
+    return numberString;
+}
+
+static std::optional<qint64> consumeUnsignedInt64(QSpan<const qint64> symbols, qsizetype &cur) {
+    qsizetype cur2 = cur;
+    if(cur2 >= symbols.size()) {
+        return std::nullopt;
     }
 
+    if(auto numberString = consumeNonNegativeString(symbols, cur2); numberString.size() > 0) {
+        qint64 result = 0.0f;
+        auto [ptr, ec] = std::from_chars(numberString.data(), numberString.data() + numberString.size(), result);
+        if(ec == std::errc()) {
+            cur = cur2;
+            return result;
+        }
+    }
     return std::nullopt;
 }
 
@@ -195,43 +199,61 @@ static std::optional<float> consumeUnsignedFloat(QSpan<const qint64> symbols, qs
     if(symbols[cur2] == DscrSpecialPlot::Symbol::Radix) {
         // Radix
         cur2++;
-        if(cur2 >= symbols.size()) {
-            return std::nullopt;
-        }
-        // Radix (ZERO)* NONNEGATIVE_INTEGER
-        if(auto fraction = consumeFraction(symbols, cur2); fraction.has_value()) {
-            cur = cur2;
-            return fraction;
+        // Radix NNSTRING
+        if(auto numberString = consumeNonNegativeString(symbols, cur2); numberString.size() > 0) {
+            numberString = "." + numberString;
+            float result = 0.0f;
+            auto [ptr, ec] = std::from_chars(numberString.data(), numberString.data() + numberString.size(), result);
+            if(ec == std::errc()) {
+                cur = cur2;
+                return result;
+            } else {
+                return std::nullopt;
+            }
         } else {
             return std::nullopt;
         }
     } else if(symbols[cur2] >= 0) {
-        // NONNEGATIVE_INTEGER
-        float accumulator = symbols[cur2];
-        cur2++;
-        if(cur2 >= symbols.size()) {
-            cur = cur2;
-            return accumulator;
-        }
-        // NONNEGATIVE_INTEGER Radix
-        if(symbols[cur2] == DscrSpecialPlot::Symbol::Radix) {
-            cur2++;
-            if(cur2 >= symbols.size()) {
-                cur = cur2;
-                return accumulator;
-            }
-            if(auto fraction = consumeFraction(symbols, cur2); fraction.has_value()) {
-                // NONNEGATIVE_INTEGER Radix (ZERO)* NONNEGATIVE_INTEGER
-                accumulator += *fraction;
-                cur = cur2;
-                return accumulator;
+        // NNSTRING
+        if(auto numberStringLeft = consumeNonNegativeString(symbols, cur2); numberStringLeft.size() > 0) {
+            if(cur2 < symbols.size() && symbols[cur2] == DscrSpecialPlot::Symbol::Radix) {
+                cur2++;
+                if(auto numberStringRight = consumeNonNegativeString(symbols, cur2); numberStringRight.size() > 0) {
+                    // NNSTRING Radix NNSTRING
+                    std::string numberString = numberStringLeft + "." + numberStringRight;
+                    float result = 0.0f;
+                    
+                    auto [ptr, ec] = std::from_chars(numberString.data(), numberString.data() + numberString.size(), result);
+                    if(ec == std::errc()) {
+                        cur = cur2;
+                        return result;
+                    } else {
+                        return std::nullopt;
+                    }
+                } else {
+                    // NNSTRING Radix
+                    float result = 0.0f;
+                    auto [ptr, ec] = std::from_chars(numberStringLeft.data(), numberStringLeft.data() + numberStringLeft.size(), result);
+                    if(ec == std::errc()) {
+                        cur = cur2;
+                        return result;
+                    } else {
+                        return std::nullopt;
+                    }
+                }
             } else {
-                cur = cur2;
-                return accumulator;
+                // NNSTRING
+                float result = 0.0f;
+                auto [ptr, ec] = std::from_chars(numberStringLeft.data(), numberStringLeft.data() + numberStringLeft.size(), result);
+                if(ec == std::errc()) {
+                    cur = cur2;
+                    return result;
+                } else {
+                    return std::nullopt;
+                }
             }
         } else {
-            cur = cur2;
-            return accumulator;
+            return std::nullopt;
         }
     } else {
         return std::nullopt;
@@ -320,11 +342,11 @@ static std::optional<qint64> consumeVar(
     }
     cur2++;
 
-    if(cur2 >= symbols.size() || symbols[cur2] < 0) {
-        return std::nullopt;
+    if(auto maybeVar = consumeUnsignedInt64(symbols, cur2); maybeVar.has_value()) {
+        cur = cur2;
+        return *maybeVar;
     } else {
-        cur = cur2 + 1;
-        return symbols[cur2];
+        return std::nullopt;
     }
 }
 
@@ -456,12 +478,13 @@ std::optional<DscrSpecialMusic> DscrSpecialMusic::fromSymbols(QSpan<const qint64
     // ITEM := (NOTE | VARDECL | VAR | GROUP) Sep?
     // CHORD := ITEM*
     // VARDECL := VAR GROUP
-    // VAR := X Nonnegative
-    // NOTE := Note UNUMBER? Sep UNUMBER? Sep UNUMBER?
-    // UNUMBER := Nonnegative Radix?
-    //          | Radix FRACTION
-    //          | Nonnegative Radix FRACTION
-    // FRACTION := (Zero)* Nonnegative
+    // VAR := X UINT
+    // NOTE := Note UREAL? Sep UREAL? Sep UREAL?
+    // UREAL := NNSTRING Radix?
+    //        | Radix NNSTRING
+    //        | NNSTRING Radix NNSTRING
+    // UINT := NNSTRING
+    // NNSTRING := Nonnegative+
     // Nonnegative := ">=0"
     // Zero := "0"
     // Sep := "-3"
@@ -528,9 +551,9 @@ static std::optional<DscrSpecialPlot::Orb> consumeOrb(QSpan<const qint64> symbol
     } else {
         return std::nullopt;
     }
-    if(cur2 < symbols.size() && symbols[cur2] >= 0) {
-        orb.colourIdx = symbols[cur2];
-        cur2++;
+    auto maybeC = consumeUnsignedInt64(symbols, cur2);
+    if(maybeC.has_value()) {
+        orb.colourIdx = *maybeC;
     } else {
         orb.colourIdx = 0;
     }
@@ -583,9 +606,9 @@ static std::optional<DscrSpecialPlot::Seg> consumeSeg(QSpan<const qint64> symbol
     } else {
         return std::nullopt;
     }
-    if(cur2 < symbols.size() && symbols[cur2] >= 0) {
-        seg.colourIdx = symbols[cur2];
-        cur2++;
+    auto maybeC = consumeUnsignedInt64(symbols, cur2);
+    if(maybeC.has_value()) {
+        seg.colourIdx = *maybeC;
     } else {
         seg.colourIdx = 0;
     }
@@ -638,9 +661,9 @@ static std::optional<DscrSpecialPlot::Box> consumeRectPrism(QSpan<const qint64> 
     } else {
         return std::nullopt;
     }
-    if(cur2 < symbols.size() && symbols[cur2] >= 0) {
-        box.colourIdx = symbols[cur2];
-        cur2++;
+    auto maybeC = consumeUnsignedInt64(symbols, cur2);
+    if(maybeC.has_value()) {
+        box.colourIdx = *maybeC;
     } else {
         box.colourIdx = 0;
     }
@@ -683,9 +706,9 @@ static std::optional<DscrSpecialPlot::Box> consumeCube(QSpan<const qint64> symbo
     } else {
         return std::nullopt;
     }
-    if(cur2 < symbols.size() && symbols[cur2] >= 0) {
-        box.colourIdx = symbols[cur2];
-        cur2++;
+    auto maybeC = consumeUnsignedInt64(symbols, cur2);
+    if(maybeC.has_value()) {
+        box.colourIdx = *maybeC;
     } else {
         box.colourIdx = 0;
     }
@@ -719,19 +742,19 @@ static bool consumeShape(QSpan<const qint64> symbols, qsizetype &cur, DscrSpecia
 
 std::optional<DscrSpecialPlot> DscrSpecialPlot::fromSymbols(QSpan<const qint64> symbols, bool endMustTerminate, qsizetype *endWritebackNullable) {
     // Highly tolerant grammar to match some other client behaviours
-    // PLOT := Plot Begin (SHAPE Sep?)* (End | EOM)
+    // PLOT := Plot Begin (SHAPE Sep?)* (End | <EOM>)
     // SHAPE := ORB | SEG | RECTPRISM | CUBE
-    // ORB := OrbSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep Nonnegative?
-    // SEG := SegSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep Nonnegative?
-    // RECTPRISM := RectPrismSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep UNUMBER? Sep UNUMBER? Sep Nonnegative?
-    // CUBE := CubeSym SNUMBER? Sep SNUMBER? Sep SNUMBER? Sep UNUMBER? Sep Nonnegative?
-    // UNUMBER := Nonnegative Radix?
-    //          | Radix FRACTION
-    //          | Nonnegative Radix FRACTION
-    // FRACTION := (Zero)* Nonnegative
-    // SNUMBER := UnaryMinus? UNUMBER
+    // ORB := OrbSym SREAL? Sep SREAL? Sep SREAL? Sep UREAL? Sep UINT?
+    // SEG := SegSym SREAL? Sep SREAL? Sep SREAL? Sep SREAL? Sep SREAL? Sep SREAL? Sep UINT?
+    // RECTPRISM := RectPrismSym SREAL? Sep SREAL? Sep SREAL? Sep UREAL? Sep UREAL? Sep UREAL? Sep UINT?
+    // CUBE := CubeSym SREAL? Sep SREAL? Sep SREAL? Sep UREAL? Sep UINT?
+    // UREAL := NNSTRING Radix?
+    //        | Radix NNSTRING
+    //        | NNSTRING Radix NNSTRING
+    // SREAL := UnaryMinus? UREAL
+    // UINT := NNSTRING
+    // NNSTRING := Nonnegative+
     // Nonnegative := ">=0"
-    // Zero := "0"
     // UnaryMinus := "-1"
     // Sep := "-3"
     // Radix := "-10"
