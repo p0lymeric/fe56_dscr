@@ -67,7 +67,7 @@ impl eframe::App for MyEguiApp {
             let response = ui.add(egui::TextEdit::multiline(&mut self.my_string).desired_width(f32::INFINITY));
             if response.changed() {
                 // self.my_string = fe56_translation::case::to_uppercase_simple(&self.my_string);
-                let config = SymbolizerConfig { case_sensitive: true };
+                let config = SymbolizerConfig { case_sensitive: true, packed_number: true };
                 self.my_tokenization = MwisSymbolizer.symbolize(&config, &self.dictionary, &self.my_string);
             }
             // ui.add(egui::TextEdit::singleline(&mut self.my_string.as_str()));

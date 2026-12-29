@@ -18,7 +18,7 @@ enum SpecialTokenDfa {
 }
 
 impl SpecialTokenDfa {
-    fn advance(&mut self, input: &str, token_candidates: &mut Vec<dictionary::TokenizeResult>, pos: usize, c: char) {
+    fn advance(&mut self, config: &SymbolizerConfig, input: &str, token_candidates: &mut Vec<dictionary::TokenizeResult>, pos: usize, c: char) {
         match self {
             SpecialTokenDfa::Inactive => {
                 match c {
@@ -62,8 +62,10 @@ impl SpecialTokenDfa {
                         *self = SpecialTokenDfa::Bar { start: pos };
                     },
                     '0'..='9' => {
-                        // For DSCR we collect all digits in a run into one integer
-                        // To match the original game we'd instead yield a single base 10 digit here
+                        if !config.packed_number {
+                            Self::push_number(input, token_candidates, *start, pos);
+                            *self = SpecialTokenDfa::DigitRun { start: pos };
+                        }
                     },
                     _ => {
                         Self::push_number(input, token_candidates, *start, pos);
@@ -120,13 +122,13 @@ impl SpecialTokenDfa {
     }
 }
 
-fn get_token_candidates(dictionary: &dyn dictionary::Dictionary, input: &str) -> Vec<dictionary::TokenizeResult>  {
+fn get_token_candidates(config: &SymbolizerConfig, dictionary: &dyn dictionary::Dictionary, input: &str) -> Vec<dictionary::TokenizeResult>  {
     let mut token_candidates: Vec<dictionary::TokenizeResult> = Vec::new();
     let input_casefold = dictionary.casefold(input);
     let mut special_matcher = SpecialTokenDfa::Inactive;
     for (pos, c) in input.char_indices() {
         // Prepend special matches. They are weighted with different priority than words, so we don't need to insort.
-        special_matcher.advance(input, &mut token_candidates, pos, c);
+        special_matcher.advance(config, input, &mut token_candidates, pos, c);
 
         let out_start = token_candidates.len();
         dictionary.tokenize_at(input, &input_casefold, pos + c.len_utf8(), &mut token_candidates);
@@ -205,7 +207,7 @@ impl Symbolizer for MwisSymbolizer {
     fn symbolize(&self, config: &SymbolizerConfig, dictionary: &dyn dictionary::Dictionary, input: &str) -> Symbolized {
         // List all possible tokenizations of the input string
         // This must be sorted by end for the optimization algorithm
-        let token_candidates = get_token_candidates(dictionary, input);
+        let token_candidates = get_token_candidates(config, dictionary, input);
 
         // TODO pre-filter to pick 1 choice per group of perfectly overlapping spans (prioritize highest IDs)
         // FIXME delete tokens that overlap with a bare ID token

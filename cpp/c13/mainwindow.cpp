@@ -499,7 +499,7 @@ void MainWindow::onMessageEditorTextChanged() {
     QVector<qsizetype> utf8ToUtf16Map = makeUtf8ToUtf16Map(text);
 
     // TODO make configurable
-    Fe56SymbolizerConfig config = { false };
+    Fe56SymbolizerConfig config = { false, false };
 
     Fe56RSymbolized symbolized = fe56_mwis_symbolize(&config, this->core->dictionary.fe56Dictionary, reinterpret_cast<const uint8_t *>(textUtf8.constData()), textUtf8.size());
     Fe56RVec_SymbolizerToken &tokens = symbolized.tokens;

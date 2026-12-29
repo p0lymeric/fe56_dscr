@@ -88,7 +88,7 @@ fn criterion_benchmark(c: &mut Criterion) {
         }
     }
 
-    let symbolizer_config = SymbolizerConfig { case_sensitive: false };
+    let symbolizer_config = SymbolizerConfig { case_sensitive: false, packed_number: false };
 
     let pride_and_prejudice = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/artifacts/third_party/pride_and_prejudice.txt")).unwrap();
     c.bench_function("casefold pride and prejudice", |b| b.iter(|| dictionary.casefold(black_box(&pride_and_prejudice))));

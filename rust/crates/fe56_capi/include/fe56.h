@@ -93,6 +93,7 @@ typedef struct Fe56RSymbolized {
 
 typedef struct Fe56SymbolizerConfig {
     bool case_sensitive;
+    bool packed_number;
 } Fe56SymbolizerConfig;
 
 typedef struct Fe56RStr {

@@ -94,6 +94,7 @@ pub struct Symbolized {
 #[repr(C)]
 pub struct SymbolizerConfig {
     pub case_sensitive: bool,
+    pub packed_number: bool,
 }
 
 pub trait Symbolizer {

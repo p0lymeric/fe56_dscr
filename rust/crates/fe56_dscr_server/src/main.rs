@@ -476,7 +476,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config = Box::new(GlobalConfig {
         parse_quirks: message::MessageParseQuirks::DIXONARY_LIKE,
         max_message_history: 10,
-        max_message_symbols: 2000,
+        max_message_symbols: 3000,
         bot_message_seq: 0,
         top_message_seq: 511,
         ping_watchdog_interval_sec: 15,
