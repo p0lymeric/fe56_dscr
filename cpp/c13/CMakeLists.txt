@@ -31,6 +31,8 @@ qt_add_executable(c13
     models/dictionarytablemodel.h models/dictionarytablemodel.cpp
     models/dictionarytablefilterproxymodel.h models/dictionarytablefilterproxymodel.cpp
     models/chatmodel.h models/chatmodel.cpp
+    models/messagecompleter.h models/messagecompleter.cpp
+    models/messagesyntaxhighlighter.h models/messagesyntaxhighlighter.cpp
 
     widgets/chatmessageuserdata.h
     widgets/chatroomtab.h widgets/chatroomtab.cpp
@@ -38,6 +40,7 @@ qt_add_executable(c13
     widgets/dictionarylongeditor.h widgets/dictionarylongeditor.cpp widgets/dictionarylongeditor.ui
     widgets/glorpviewer.h widgets/glorpviewer.cpp
     widgets/mamusicplayer.h widgets/mamusicplayer.cpp
+    widgets/messagetextedit.h widgets/messagetextedit.cpp
     widgets/serverconnectdialog.h widgets/serverconnectdialog.cpp widgets/serverconnectdialog.ui
 
     third_party/miniaudio/miniaudio.c

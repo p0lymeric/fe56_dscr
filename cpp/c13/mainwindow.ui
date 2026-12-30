@@ -109,7 +109,7 @@
              </widget>
             </item>
             <item>
-             <widget class="QTextEdit" name="messageEditor">
+             <widget class="MessageTextEdit" name="messageEditor">
               <property name="acceptRichText">
                <bool>false</bool>
               </property>
@@ -162,6 +162,12 @@
    <class>DictionaryLongEditor</class>
    <extends>QWidget</extends>
    <header>widgets/dictionarylongeditor.h</header>
+   <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>MessageTextEdit</class>
+   <extends>QTextEdit</extends>
+   <header>widgets/messagetextedit.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

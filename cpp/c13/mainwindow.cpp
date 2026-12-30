@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "database/transmissionprocessor.h"
+#include "models/messagecompleter.h"
 #include "ui_mainwindow.h"
 #include "database/dictionary.h"
 #include "protocol/dscrgoodies.h"
@@ -163,6 +164,11 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
 
         menu->popup(this->ui->messageEditor->mapToGlobal(pos));
     });
+    // completer is deleted by the parent (this) automatically
+    MessageCompleter *completer = new MessageCompleter(this);
+    completer->setModel(&this->dictionaryTableModel);
+    completer->setCompletionColumn(1);
+    this->ui->messageEditor->setCompleter(completer);
 
     // this->serverConnectDialog.setAttribute(Qt::WA_StyledBackground);
     this->serverConnectDialog.setWindowFlag(Qt::Dialog);
