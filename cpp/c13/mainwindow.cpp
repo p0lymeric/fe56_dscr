@@ -41,8 +41,17 @@ MainWindow::MainWindow(MainCore *core, QWidget *parent) :
     //     this->leitmotifPlayer.play();
     // });
 
-    this->ui->usersList->setModel(&this->usersModel);
-    this->ui->usersList->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    this->peerTableModel.init(&this->core->peerinomicon); // run before setting peersModel model
+    this->peerModel.setSourceModel(&this->peerTableModel);
+    this->peerModel.setSortRole(Qt::UserRole);
+    this->peerModel.setFilterCaseSensitivity(Qt::CaseInsensitive);
+    this->peerModel.sort(0, Qt::AscendingOrder);
+    this->ui->peerList->setModel(&this->peerModel);
+    this->ui->peerList->setSelectionBehavior(QAbstractItemView::SelectRows);
+    this->ui->peerList->setSelectionMode(QAbstractItemView::SingleSelection);
+    this->ui->peerList->setEditTriggers(QAbstractItemView::DoubleClicked);
+    this->ui->peerList->verticalHeader()->hide();
+    this->ui->peerList->horizontalHeader()->setStretchLastSection(true);
 
     QObject::connect(this->ui->dictionaryFilterEdit, &QLineEdit::textChanged, &this->dictionaryModel, &QSortFilterProxyModel::setFilterFixedString);
     this->dictionaryTableModel.init(&this->core->dictionary); // run before setting dictionaryTable model
@@ -219,7 +228,13 @@ bool MainWindow::eventFilterChatBrowser(QTextBrowser *browser, QEvent *event) {
                     this->instantMouseoverToolTip.show();
                 } else if(cmuData->kind == ChatMessageUserData::BlockKind::Header && cmuData->localData.header.callsign.start < cur.positionInBlock() && cur.positionInBlock() <= cmuData->localData.header.callsign.end) {
                     QColor colour = DscrCallsign::calcCanonicalColour(cmuData->sharedData->trns.msg.from);
-                    this->instantMouseoverToolTip.setText(QString("<span style='color: %1;'>%2</span>").arg(colour.name()).arg(QString::number(cmuData->sharedData->trns.msg.from, 8).rightJustified(4, '0')));
+                    auto peer = this->core->peerinomicon.get(cmuData->sharedData->trns.msg.from);
+                    this->instantMouseoverToolTip.setText(
+                        QString("<span style='color: %1;'>%2%3</span>")
+                            .arg(colour.name())
+                            .arg(QString::number(cmuData->sharedData->trns.msg.from, 8).rightJustified(4, '0'))
+                            .arg(peer.has_value() ? "<br>" + QString(peer->nickname).toHtmlEscaped() : "")
+                    );
                     this->instantMouseoverToolTip.adjustSize();
                     this->instantMouseoverToolTip.move(eventMouse->globalPosition().toPoint() + QPoint(15, 15));
                     this->instantMouseoverToolTip.show();
@@ -631,12 +646,10 @@ void MainWindow::onMessageEditorTextChanged() {
 
 void MainWindow::onDscrClientCallSignsChanged(const QDateTime &time, const QVector<qint64> &callSigns) {
     Q_UNUSED(time)
-    QStringList users;
-    for(qint64 callSign : callSigns) {
-        users << QString::number(callSign, 8).rightJustified(4, '0');
+    this->core->peerinomicon.clearOnline();
+    for(qint64 callsign : callSigns) {
+        this->core->peerinomicon.markOnline(callsign);
     }
-    users.sort();
-    this->usersModel.setStringList(users);
 }
 
 bool MainWindow::selectDictionaryEntry(qint64 id) {

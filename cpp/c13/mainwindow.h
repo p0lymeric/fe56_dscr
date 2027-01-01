@@ -3,6 +3,8 @@
 #include "maincore.h"
 #include "models/dictionarytablemodel.h"
 #include "models/dictionarytablefilterproxymodel.h"
+#include "models/peertablemodel.h"
+#include "models/peertablefilterproxymodel.h"
 #include "protocol/dscrtypes.h"
 #include "widgets/glorpviewer.h"
 #include "widgets/mamusicplayer.h"
@@ -10,7 +12,6 @@
 
 #include <QLabel>
 #include <QMainWindow>
-#include <QStringListModel>
 #include <QTextBrowser>
 
 namespace Ui {
@@ -42,7 +43,8 @@ private:
 
     Ui::MainWindow *ui;
     MainCore *core;
-    QStringListModel usersModel;
+    PeerTableModel peerTableModel;
+    PeerTableFilterProxyModel peerModel;
     DictionaryTableModel dictionaryTableModel;
     DictionaryTableFilterProxyModel dictionaryModel;
     QLabel instantMouseoverToolTip;

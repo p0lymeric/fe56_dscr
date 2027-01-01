@@ -128,7 +128,7 @@
           <property name="orientation">
            <enum>Qt::Orientation::Vertical</enum>
           </property>
-          <widget class="QListView" name="usersList"/>
+          <widget class="QTableView" name="peerList"/>
           <widget class="QTextBrowser" name="inspector"/>
           <widget class="GlOrPViewer" name="glOrPViewer" native="true"/>
          </widget>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "database/database.h"
+#include "database/peerinomicon.h"
 #include "database/settings.h"
 #include "database/dictionary.h"
 #include "database/transmissionprocessor.h"
@@ -21,6 +22,7 @@ public:
     Database database;
     Settings settings;
     Dictionary dictionary;
+    Peerinomicon peerinomicon;
     WsMessageLog wsMessageLog;
     TransmissionProcessor transmissionProcessor;
     DscrClient dscrClient;

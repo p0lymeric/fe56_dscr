@@ -23,6 +23,7 @@ qt_add_executable(c13
 
     database/database.h database/database.cpp
     database/dictionary.h database/dictionary.cpp
+    database/peerinomicon.h database/peerinomicon.cpp
     database/settings.h database/settings.cpp
     database/sqlite3wrap.h database/sqlite3wrap.cpp
     database/transmissionprocessor.h database/transmissionprocessor.cpp
@@ -33,6 +34,8 @@ qt_add_executable(c13
     models/chatmodel.h models/chatmodel.cpp
     models/messagecompleter.h models/messagecompleter.cpp
     models/messagesyntaxhighlighter.h models/messagesyntaxhighlighter.cpp
+    models/peertablefilterproxymodel.h models/peertablefilterproxymodel.cpp
+    models/peertablemodel.h models/peertablemodel.cpp
 
     widgets/chatmessageuserdata.h
     widgets/chatroomtab.h widgets/chatroomtab.cpp

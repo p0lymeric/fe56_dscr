@@ -35,6 +35,10 @@ bool MainCore::open(const QString &dbDirPath, const QString &mainDbFileName, con
         return false;
     }
 
+    if(!this->peerinomicon.init(&this->database, &this->settings)) {
+        return false;
+    }
+
     if(!this->wsMessageLog.init(&this->database, &this->settings)) {
         return false;
     }
